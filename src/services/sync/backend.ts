@@ -5,7 +5,7 @@ export interface CloudLockerAdapter {
   put(vaultId: string, envelope: EncryptedVaultEnvelope): Promise<boolean>;
 }
 
-export const DEFAULT_CLOUDFLARE_WORKER_URL = 'https://legacy-sync-worker.example.workers.dev';
+export const DEFAULT_CLOUDFLARE_WORKER_URL = 'https://sync-worker.example.workers.dev';
 
 /**
  * Default Public Zero-Knowledge REST Relay
