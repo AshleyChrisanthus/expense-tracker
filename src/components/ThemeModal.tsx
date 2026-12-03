@@ -3,6 +3,7 @@ import {
   X, 
   Sun, 
   Moon, 
+  CloudSun,
   Palette, 
   RotateCcw, 
   Check, 
@@ -17,8 +18,11 @@ import {
   CUSTOM_THEME_KEY,
   getActivePreset, 
   applyPresetPaletteForMode,
-  applyCustomThemeProperties
+  applyCustomThemeProperties,
+  resolveThemePolarity,
+  setThemeMode
 } from '../styles/theme';
+import { ResponsiveSettingsPanel } from '../responsive-ui/ResponsiveSettingsPanel';
 import {
   COMMON_TIMEZONES,
   getUserTimeZone,
@@ -33,13 +37,15 @@ interface ThemeModalProps {
   onClose: () => void;
   currentMode: ThemeMode;
   onToggleMode: () => void;
+  onSelectMode?: (mode: ThemeMode) => void;
 }
 
 export const ThemeModal: React.FC<ThemeModalProps> = ({
   isOpen,
   onClose,
   currentMode,
-  onToggleMode
+  onToggleMode,
+  onSelectMode
 }) => {
   const [activePresetId, setActivePresetId] = useState<string>('default');
   const [customAccent, setCustomAccent] = useState<string>('');
@@ -118,6 +124,17 @@ export const ThemeModal: React.FC<ThemeModalProps> = ({
     applyPresetPaletteForMode(currentMode);
   };
 
+  const effectivePolarity = resolveThemePolarity(currentMode);
+
+  const handleModeSelect = (mode: ThemeMode) => {
+    if (onSelectMode) {
+      onSelectMode(mode);
+    } else {
+      setThemeMode(mode);
+      if (mode !== currentMode) onToggleMode();
+    }
+  };
+
   return (
     <div 
       className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-black/60 backdrop-blur-sm animate-fade-in"
@@ -135,7 +152,7 @@ export const ThemeModal: React.FC<ThemeModalProps> = ({
             </div>
             <div>
               <h2 className="text-lg font-semibold text-[var(--text-primary)]">Theme &amp; Localization</h2>
-              <p className="text-xs text-[var(--text-secondary)]">Personalize your glassmorphic interface and timezone schedule</p>
+              <p className="text-xs text-[var(--text-secondary)]">Personalize your appearance mode, living atmosphere &amp; timezone</p>
             </div>
           </div>
           <button 
@@ -147,81 +164,103 @@ export const ThemeModal: React.FC<ThemeModalProps> = ({
           </button>
         </div>
 
-        {/* Mode Toggle Banner */}
-        <div className="flex items-center justify-between p-3.5 rounded-xl bg-[var(--bg-secondary)] border border-[var(--border-light)] mb-6">
-          <div className="flex items-center gap-3">
-            {currentMode === 'dark' ? (
-              <Moon className="w-5 h-5 text-[var(--accent)]" />
-            ) : (
-              <Sun className="w-5 h-5 text-[var(--warning)]" />
-            )}
+        {/* 3-Way Appearance Mode Selector */}
+        <div className="p-3.5 rounded-xl bg-[var(--bg-secondary)] border border-[var(--border-light)] mb-5">
+          <div className="flex items-center justify-between mb-2.5">
             <div>
-              <p className="text-sm font-medium text-[var(--text-primary)] capitalize">
-                {currentMode} Mode
-              </p>
+              <p className="text-sm font-medium text-[var(--text-primary)]">Appearance Mode</p>
               <p className="text-xs text-[var(--text-secondary)]">
-                {currentMode === 'dark' ? 'Deep dark glass and crisp contrast' : 'Soft porcelain glass and light shadows'}
+                {currentMode === 'responsive-ui'
+                  ? 'Sky-synced frosted glass & live weather atmosphere'
+                  : currentMode === 'dark'
+                  ? 'Deep dark glass and crisp contrast'
+                  : 'Soft porcelain glass and light shadows'}
               </p>
             </div>
           </div>
-          <button
-            onClick={onToggleMode}
-            className="apple-btn apple-btn-secondary text-xs px-3.5 py-1.5 font-medium"
-          >
-            Switch to {currentMode === 'dark' ? 'Light' : 'Dark'}
-          </button>
-        </div>
-
-        {/* Presets Grid */}
-        <div className="mb-6">
-          <div className="flex items-center justify-between mb-3">
-            <span className="text-xs font-semibold uppercase tracking-wider text-[var(--text-secondary)]">
-              Presets ({THEME_PRESETS.length})
-            </span>
-            <button
-              onClick={handleReset}
-              className="text-xs text-[var(--text-secondary)] hover:text-[var(--accent)] flex items-center gap-1 transition-colors"
-            >
-              <RotateCcw className="w-3 h-3" /> Reset
-            </button>
-          </div>
-
-          <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5 max-h-56 overflow-y-auto pr-1">
-            {THEME_PRESETS.map((preset) => {
-              const isSelected = activePresetId === preset.id;
-              const swatches = preset.swatches[currentMode] || preset.swatches.dark;
+          <div className="grid grid-cols-3 gap-1.5">
+            {(
+              [
+                { id: 'light', label: 'Light', Icon: Sun },
+                { id: 'dark', label: 'Dark', Icon: Moon },
+                { id: 'responsive-ui', label: 'Responsive UI', Icon: CloudSun },
+              ] as const
+            ).map(({ id, label, Icon }) => {
+              const active = currentMode === id;
               return (
                 <button
-                  key={preset.id}
-                  onClick={() => handleSelectPreset(preset)}
-                  className={`p-3 rounded-xl border text-left transition-all relative flex flex-col justify-between ${
-                    isSelected 
-                      ? 'border-[var(--accent)] bg-[var(--accent-bg)] shadow-sm' 
-                      : 'border-[var(--border-light)] bg-[var(--bg-secondary)] hover:border-[var(--text-secondary)]/30'
+                  key={id}
+                  type="button"
+                  onClick={() => handleModeSelect(id)}
+                  className={`flex items-center justify-center gap-1.5 px-2.5 py-2 rounded-xl text-xs font-semibold border transition-all cursor-pointer ${
+                    active
+                      ? 'bg-[var(--accent)] border-[var(--accent)] text-white shadow-sm'
+                      : 'bg-[var(--bg-primary)]/70 border-[var(--border-light)] text-[var(--text-secondary)] hover:text-[var(--text-primary)]'
                   }`}
                 >
-                  <div className="flex items-start justify-between mb-2">
-                    <span className="text-sm font-medium text-[var(--text-primary)]">
-                      {preset.name}
-                    </span>
-                    {isSelected && (
-                      <Check className="w-4 h-4 text-[var(--accent)]" />
-                    )}
-                  </div>
-                  <div className="flex items-center gap-1.5">
-                    {swatches.map((color, idx) => (
-                      <span
-                        key={idx}
-                        className="w-4 h-4 rounded-full border border-black/10 inline-block"
-                        style={{ backgroundColor: color }}
-                      />
-                    ))}
-                  </div>
+                  <Icon className="w-3.5 h-3.5 shrink-0" />
+                  <span className="truncate">{label}</span>
                 </button>
               );
             })}
           </div>
         </div>
+
+        {/* Responsive UI Settings Panel (when active) */}
+        {currentMode === 'responsive-ui' && <ResponsiveSettingsPanel />}
+
+        {/* Presets Grid (when Light/Dark active) */}
+        {currentMode !== 'responsive-ui' && (
+          <div className="mb-6">
+            <div className="flex items-center justify-between mb-3">
+              <span className="text-xs font-semibold uppercase tracking-wider text-[var(--text-secondary)]">
+                Presets ({THEME_PRESETS.length})
+              </span>
+              <button
+                onClick={handleReset}
+                className="text-xs text-[var(--text-secondary)] hover:text-[var(--accent)] flex items-center gap-1 transition-colors"
+              >
+                <RotateCcw className="w-3 h-3" /> Reset
+              </button>
+            </div>
+
+            <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5 max-h-56 overflow-y-auto pr-1">
+              {THEME_PRESETS.map((preset) => {
+                const isSelected = activePresetId === preset.id;
+                const swatches = preset.swatches[effectivePolarity] || preset.swatches.dark;
+                return (
+                  <button
+                    key={preset.id}
+                    onClick={() => handleSelectPreset(preset)}
+                    className={`p-3 rounded-xl border text-left transition-all relative flex flex-col justify-between ${
+                      isSelected 
+                        ? 'border-[var(--accent)] bg-[var(--accent-bg)] shadow-sm' 
+                        : 'border-[var(--border-light)] bg-[var(--bg-secondary)] hover:border-[var(--text-secondary)]/30'
+                    }`}
+                  >
+                    <div className="flex items-start justify-between mb-2">
+                      <span className="text-sm font-medium text-[var(--text-primary)]">
+                        {preset.name}
+                      </span>
+                      {isSelected && (
+                        <Check className="w-4 h-4 text-[var(--accent)]" />
+                      )}
+                    </div>
+                    <div className="flex items-center gap-1.5">
+                      {swatches.map((color, idx) => (
+                        <span
+                          key={idx}
+                          className="w-4 h-4 rounded-full border border-black/10 inline-block"
+                          style={{ backgroundColor: color }}
+                        />
+                      ))}
+                    </div>
+                  </button>
+                );
+              })}
+            </div>
+          </div>
+        )}
 
         {/* Custom Accent Color Picker */}
         <div className="p-3.5 rounded-xl bg-[var(--bg-secondary)] border border-[var(--border-light)] mb-6">

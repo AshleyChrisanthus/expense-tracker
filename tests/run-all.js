@@ -14,6 +14,7 @@ const testFiles = [
   'path:/tier1-features/keep-export.test.js',
   'path:/tier1-features/export-backup-service.test.js',
   'path:/tier1-features/theme-presets.test.js',
+  'path:/tier1-features/responsive-ui-mode.test.js',
   'path:/tier1-features/accounting-analytics.test.js',
   'path:/tier1-features/banner-modes-selection.test.js',
   'path:/tier1-features/pwa-manifest-serviceworker.test.js',

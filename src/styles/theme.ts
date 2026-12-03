@@ -1,4 +1,12 @@
-import type { ThemeTokens, ThemePreset, ThemeMode, RgbColor } from '../types/theme';
+import type { ThemeTokens, ThemePreset, ThemeMode, ResolvedThemePolarity, RgbColor } from '../types/theme';
+import {
+  SKY_PALETTES,
+  calculateSolarTimeOfDay,
+  getResponsiveSurfaceTokens,
+  getSkyPolarity,
+  loadCachedWeather,
+  loadResponsiveUiConfig,
+} from '../responsive-ui/atmosphereService';
 
 export const THEME_KEY = 'app_theme';
 export const ACTIVE_PRESET_KEY = 'app_active_preset';
@@ -308,6 +316,30 @@ export function rgbToHex(r: number, g: number, b: number): string {
   return '#' + [r, g, b].map(x => x.toString(16).padStart(2, '0')).join('');
 }
 
+export function getStoredThemeMode(): ThemeMode {
+  try {
+    if (typeof localStorage === 'undefined') return 'dark';
+    const saved = localStorage.getItem(THEME_KEY);
+    if (saved === 'light' || saved === 'dark' || saved === 'responsive-ui') {
+      return saved;
+    }
+  } catch {
+    // Ignore storage errors
+  }
+  return 'dark';
+}
+
+export function resolveThemePolarity(mode: ThemeMode): ResolvedThemePolarity {
+  if (mode === 'light' || mode === 'dark') return mode;
+  const cfg = loadResponsiveUiConfig();
+  if (cfg.skyOverride !== 'auto') {
+    return getSkyPolarity(cfg.skyOverride);
+  }
+  const cached = loadCachedWeather();
+  const phase = calculateSolarTimeOfDay(cached);
+  return getSkyPolarity(phase);
+}
+
 export function getActivePreset(): ThemePreset {
   const id = localStorage.getItem(ACTIVE_PRESET_KEY) || 'default';
   return THEME_PRESETS.find(p => p.id === id) || THEME_PRESETS[0];
@@ -321,14 +353,31 @@ export function applyCustomThemeProperties(colorsObj?: Partial<ThemeTokens> | Re
   });
 }
 
+export function applyResponsiveUiPalette(polarity: ResolvedThemePolarity): void {
+  const root = document.documentElement;
+  const tokens = getResponsiveSurfaceTokens(polarity);
+  Object.entries(tokens).forEach(([prop, val]) => {
+    if (val) root.style.setProperty(prop, val);
+  });
+
+  try {
+    const custom = localStorage.getItem(CUSTOM_THEME_KEY);
+    if (custom) applyCustomThemeProperties(JSON.parse(custom));
+  } catch {}
+}
+
 export function applyPresetPaletteForMode(mode: ThemeMode = 'dark'): void {
+  if (mode === 'responsive-ui') {
+    applyResponsiveUiPalette(resolveThemePolarity('responsive-ui'));
+    return;
+  }
   const preset = getActivePreset();
   const colors = preset[mode] || preset.dark;
   const root = document.documentElement;
   Object.entries(colors).forEach(([prop, val]) => {
     if (val) root.style.setProperty(prop, val);
   });
-  
+
   // Apply saved custom overrides if any
   try {
     const custom = localStorage.getItem(CUSTOM_THEME_KEY);
@@ -336,18 +385,43 @@ export function applyPresetPaletteForMode(mode: ThemeMode = 'dark'): void {
   } catch {}
 }
 
+export function setThemeMode(mode: ThemeMode): ThemeMode {
+  const root = document.documentElement;
+  try {
+    localStorage.setItem(THEME_KEY, mode);
+  } catch {}
+
+  if (mode === 'responsive-ui') {
+    const polarity = resolveThemePolarity('responsive-ui');
+    root.setAttribute('data-mode', 'responsive-ui');
+    root.setAttribute('data-theme', polarity);
+    root.classList?.toggle('dark', polarity === 'dark');
+    applyResponsiveUiPalette(polarity);
+  } else {
+    root.removeAttribute('data-mode');
+    root.setAttribute('data-theme', mode);
+    root.classList?.toggle('dark', mode === 'dark');
+    applyPresetPaletteForMode(mode);
+  }
+  return mode;
+}
+
 export function initTheme(): ThemeMode {
-  const savedMode = (localStorage.getItem(THEME_KEY) as ThemeMode) || 'dark';
-  document.documentElement.setAttribute('data-theme', savedMode);
-  applyPresetPaletteForMode(savedMode);
-  return savedMode;
+  const savedMode = getStoredThemeMode();
+  return setThemeMode(savedMode);
 }
 
 export function toggleThemeMode(): ThemeMode {
   const current = document.documentElement.getAttribute('data-theme') === 'light' ? 'light' : 'dark';
-  const next: ThemeMode = current === 'dark' ? 'light' : 'dark';
-  document.documentElement.setAttribute('data-theme', next);
-  localStorage.setItem(THEME_KEY, next);
-  applyPresetPaletteForMode(next);
-  return next;
+  const next: ResolvedThemePolarity = current === 'dark' ? 'light' : 'dark';
+  return setThemeMode(next) as ResolvedThemePolarity;
 }
+
+export function cycleThemeMode(): ThemeMode {
+  const current = getStoredThemeMode();
+  const next: ThemeMode =
+    current === 'dark' ? 'light' : current === 'light' ? 'responsive-ui' : 'dark';
+  return setThemeMode(next);
+}
+
+export { SKY_PALETTES };

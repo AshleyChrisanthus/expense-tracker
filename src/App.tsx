@@ -4,6 +4,7 @@ import {
   Palette, 
   Sun, 
   Moon, 
+  CloudSun,
   CreditCard, 
   FileJson, 
   Search, 
@@ -43,8 +44,12 @@ import {
 } from 'lucide-react';
 
 import { ThemeMode } from './types/theme';
-import { toggleThemeMode } from './styles/theme';
+import { cycleThemeMode, getStoredThemeMode, setThemeMode } from './styles/theme';
 import { ThemeModal } from './components/ThemeModal';
+import { ResponsiveUiProvider } from './responsive-ui/ResponsiveUiContext';
+import { ResponsiveAtmosphere } from './responsive-ui/ResponsiveAtmosphere';
+import { ResponsiveWeatherPill } from './responsive-ui/ResponsiveWeatherPill';
+import { ResponsiveAmbientBanner } from './responsive-ui/ResponsiveAmbientBanner';
 import { Transaction, PaymentMode, ExpenseDataState, Banner } from './types/expense';
 import { loadExpenseData, saveExpenseData, DEFAULT_BANNERS } from './utils/storage';
 import { TransactionModal } from './components/TransactionModal';
@@ -100,9 +105,7 @@ export const App: React.FC = () => {
   const liveTick = useLiveTicker();
 
   // Theme state
-  const [currentMode, setCurrentMode] = useState<ThemeMode>(() => {
-    return (localStorage.getItem('app_theme') as ThemeMode) || 'dark';
-  });
+  const [currentMode, setCurrentMode] = useState<ThemeMode>(() => getStoredThemeMode());
   const [isThemeModalOpen, setIsThemeModalOpen] = useState(false);
 
   // App data state (stored in Dexie IndexedDB + localStorage sync)
@@ -369,9 +372,14 @@ export const App: React.FC = () => {
     saveExpenseData(dataState);
   }, [dataState]);
 
-  // Handle Theme Toggle
+  // Handle Theme Toggle / Select
   const handleToggleTheme = () => {
-    const next = toggleThemeMode();
+    const next = cycleThemeMode();
+    setCurrentMode(next);
+  };
+
+  const handleSelectThemeMode = (mode: ThemeMode) => {
+    const next = setThemeMode(mode);
     setCurrentMode(next);
   };
 
@@ -1111,7 +1119,9 @@ export const App: React.FC = () => {
   }, [dataState]);
 
   return (
-    <div className="min-h-screen pb-28 md:pb-16">
+    <ResponsiveUiProvider isActive={currentMode === 'responsive-ui'}>
+      <ResponsiveAtmosphere />
+      <div className="min-h-screen pb-28 md:pb-16">
       {/* Mobile Top Header (Stitch Exploration) */}
       <MobileHeader
         title={
@@ -1232,6 +1242,8 @@ export const App: React.FC = () => {
               </span>
             </button>
 
+            <ResponsiveWeatherPill onOpenSettings={() => setIsThemeModalOpen(true)} />
+
             <button
               onClick={() => setIsThemeModalOpen(true)}
               className="apple-btn apple-btn-secondary text-xs sm:text-sm font-medium p-2"
@@ -1243,12 +1255,20 @@ export const App: React.FC = () => {
             <button
               onClick={handleToggleTheme}
               className="apple-btn apple-btn-secondary text-xs sm:text-sm font-medium p-2"
-              title={`Switch to ${currentMode === 'dark' ? 'Light' : 'Dark'} Mode`}
+              title={
+                currentMode === 'dark'
+                  ? 'Switch to Light Mode'
+                  : currentMode === 'light'
+                  ? 'Switch to Responsive UI Mode'
+                  : 'Switch to Dark Mode'
+              }
             >
               {currentMode === 'dark' ? (
                 <Moon className="w-4 h-4 text-[var(--accent)]" />
-              ) : (
+              ) : currentMode === 'light' ? (
                 <Sun className="w-4 h-4 text-[var(--warning)]" />
+              ) : (
+                <CloudSun className="w-4 h-4 text-[var(--accent)]" />
               )}
             </button>
           </div>
@@ -1257,6 +1277,7 @@ export const App: React.FC = () => {
 
       {/* Main Container */}
       <main className="max-w-6xl mx-auto px-4 sm:px-8 pt-4 sm:pt-6 space-y-5 sm:space-y-6">
+        <ResponsiveAmbientBanner />
         {mobileTab === 'accounts' ? (
           <AccountsView
             paymentModes={dataState.paymentModes}
@@ -2621,6 +2642,7 @@ export const App: React.FC = () => {
         onClose={() => setIsThemeModalOpen(false)}
         currentMode={currentMode}
         onToggleMode={handleToggleTheme}
+        onSelectMode={handleSelectThemeMode}
       />
 
       <TransactionModal
@@ -2714,12 +2736,13 @@ export const App: React.FC = () => {
 
       {/* Toast Notification */}
       {toastMessage && (
-        <div className="fixed bottom-6 right-6 z-50 px-4 py-3 rounded-xl glass-panel border border-emerald-500/40 text-xs font-semibold text-emerald-400 flex items-center gap-2 shadow-2xl backdrop-blur-md">
+        <div className="rui-bubble fixed bottom-6 right-6 z-50 px-4 py-3 rounded-xl glass-panel border border-emerald-500/40 text-xs font-semibold text-emerald-400 flex items-center gap-2 shadow-2xl backdrop-blur-md">
           <Check className="w-4 h-4 shrink-0" />
           <span>{toastMessage}</span>
         </div>
       )}
-    </div>
+      </div>
+    </ResponsiveUiProvider>
   );
 };
 
