@@ -14,7 +14,6 @@
 ![E2EE AES-256-GCM](https://img.shields.io/badge/E2EE-AES--256--GCM-10B981)
 ![PWA Ready](https://img.shields.io/badge/PWA-Offline_Ready-5A0FC8)
 ![Tests](https://img.shields.io/badge/Tests-146_passing-22C55E)
-![License: MIT](https://img.shields.io/badge/License-MIT-blue)
 
 [Features](#-features) · [Architecture](#-architecture) · [Tech Stack](#-tech-stack) · [Getting Started](#-getting-started) · [Cloud Sync & Deployment](#-self-hosting-cloud-sync--deployment) · [Testing](#-testing) · [Project Structure](#-project-structure)
 
@@ -203,9 +202,3 @@ npm test
 - **Local-First by Default**: All financial records stay inside your browser's IndexedDB and `localStorage` with zero analytics, tracking, or telemetry.
 - **Zero-Knowledge Sync**: When Cloud Sync is enabled, encryption and decryption happen strictly client-side via Web Crypto (`AES-256-GCM`); the server never sees plaintext data or encryption keys.
 - **Optional External Requests**: Network calls for weather and city geocoding (Open-Meteo and BigDataCloud) are only used when Responsive UI weather/location features are enabled.
-
----
-
-## 📄 License
-
-This project is licensed under the [MIT License](https://opensource.org/licenses/MIT).
