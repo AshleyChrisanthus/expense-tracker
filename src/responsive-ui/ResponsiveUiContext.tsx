@@ -1,11 +1,21 @@
-import React, { createContext, useCallback, useContext, useEffect, useMemo, useState } from 'react';
+import React, {
+  createContext,
+  useCallback,
+  useContext,
+  useEffect,
+  useMemo,
+  useRef,
+  useState,
+} from 'react';
 import {
   DEFAULT_WEATHER,
   calculateSolarTimeOfDay,
   fetchLiveWeather,
+  getGeolocationErrorMessage,
   getSkyPolarity,
   loadCachedWeather,
   loadResponsiveUiConfig,
+  reverseGeocodeLocation,
   saveResponsiveUiConfig,
 } from './atmosphereService';
 import type { ResponsiveUiConfig, SavedLocation, TimeOfDay, WeatherCondition } from './types';
@@ -16,6 +26,8 @@ interface ResponsiveUiContextValue {
   config: ResponsiveUiConfig;
   weather: WeatherCondition;
   isRefreshingWeather: boolean;
+  isDetectingLocation: boolean;
+  locationError: string | null;
   autoTimeOfDay: TimeOfDay;
   timeOfDay: TimeOfDay;
   effectivePolarity: 'light' | 'dark';
@@ -23,6 +35,9 @@ interface ResponsiveUiContextValue {
   refreshWeather: () => Promise<void>;
   selectManualLocation: (loc: SavedLocation) => Promise<void>;
   enableAutoLocation: () => Promise<void>;
+  enableOneTimeLocation: () => Promise<void>;
+  detectOneTimeLocation: () => Promise<void>;
+  enableManualLocation: () => Promise<void>;
 }
 
 const ResponsiveUiContext = createContext<ResponsiveUiContextValue | null>(null);
@@ -49,7 +64,14 @@ export const ResponsiveUiProvider: React.FC<ResponsiveUiProviderProps> = ({
     () => loadCachedWeather() || DEFAULT_WEATHER
   );
   const [isRefreshingWeather, setIsRefreshingWeather] = useState(false);
+  const [isDetectingLocation, setIsDetectingLocation] = useState(false);
+  const [locationError, setLocationError] = useState<string | null>(null);
   const [tickNow, setTickNow] = useState(() => new Date());
+
+  const configRef = useRef<ResponsiveUiConfig>(config);
+  const isActiveRef = useRef<boolean>(isActive);
+  isActiveRef.current = isActive;
+  const isDetectingRef = useRef<boolean>(false);
 
   const autoTimeOfDay = useMemo(
     () => calculateSolarTimeOfDay(weather, tickNow),
@@ -61,13 +83,32 @@ export const ResponsiveUiProvider: React.FC<ResponsiveUiProviderProps> = ({
 
   const effectivePolarity = useMemo(() => getSkyPolarity(timeOfDay), [timeOfDay]);
 
+  const commitConfig = useCallback((nextConfig: ResponsiveUiConfig): ResponsiveUiConfig => {
+    configRef.current = nextConfig;
+    setConfig(nextConfig);
+    saveResponsiveUiConfig(nextConfig);
+    return nextConfig;
+  }, []);
+
   const refreshWeatherForConfig = useCallback(
     async (targetConfig: ResponsiveUiConfig) => {
+      if (!isActiveRef.current) return;
       setIsRefreshingWeather(true);
       try {
-        if (targetConfig.locationMode === 'manual' && targetConfig.manualLocation) {
+        if (targetConfig.locationMode === 'manual') {
           const loc = targetConfig.manualLocation;
-          const next = await fetchLiveWeather(loc.lat, loc.lon, loc.name);
+          const next = loc
+            ? await fetchLiveWeather(loc.lat, loc.lon, loc.name)
+            : await fetchLiveWeather();
+          setWeather(next);
+          return;
+        }
+
+        if (targetConfig.locationMode === 'once') {
+          const loc = targetConfig.detectedLocation;
+          const next = loc
+            ? await fetchLiveWeather(loc.lat, loc.lon, loc.name)
+            : await fetchLiveWeather();
           setWeather(next);
           return;
         }
@@ -100,12 +141,13 @@ export const ResponsiveUiProvider: React.FC<ResponsiveUiProviderProps> = ({
   );
 
   const refreshWeather = useCallback(async () => {
-    await refreshWeatherForConfig(config);
-  }, [config, refreshWeatherForConfig]);
+    await refreshWeatherForConfig(configRef.current);
+  }, [refreshWeatherForConfig]);
 
   const updateConfig = useCallback((patch: Partial<ResponsiveUiConfig>) => {
     setConfig((prev) => {
       const next = { ...prev, ...patch };
+      configRef.current = next;
       saveResponsiveUiConfig(next);
       return next;
     });
@@ -113,27 +155,90 @@ export const ResponsiveUiProvider: React.FC<ResponsiveUiProviderProps> = ({
 
   const selectManualLocation = useCallback(
     async (loc: SavedLocation) => {
-      const nextConfig: ResponsiveUiConfig = {
-        ...config,
+      setLocationError(null);
+      const nextConfig = commitConfig({
+        ...configRef.current,
         locationMode: 'manual',
         manualLocation: loc,
-      };
-      setConfig(nextConfig);
-      saveResponsiveUiConfig(nextConfig);
+      });
       await refreshWeatherForConfig(nextConfig);
     },
-    [config, refreshWeatherForConfig]
+    [commitConfig, refreshWeatherForConfig]
   );
 
   const enableAutoLocation = useCallback(async () => {
-    const nextConfig: ResponsiveUiConfig = {
-      ...config,
+    setLocationError(null);
+    const nextConfig = commitConfig({
+      ...configRef.current,
       locationMode: 'auto',
-    };
-    setConfig(nextConfig);
-    saveResponsiveUiConfig(nextConfig);
+    });
     await refreshWeatherForConfig(nextConfig);
-  }, [config, refreshWeatherForConfig]);
+  }, [commitConfig, refreshWeatherForConfig]);
+
+  const enableManualLocation = useCallback(async () => {
+    setLocationError(null);
+    const nextConfig = commitConfig({
+      ...configRef.current,
+      locationMode: 'manual',
+    });
+    if (nextConfig.manualLocation) {
+      await refreshWeatherForConfig(nextConfig);
+    }
+  }, [commitConfig, refreshWeatherForConfig]);
+
+  const detectOneTimeLocation = useCallback(async () => {
+    if (isDetectingRef.current) return;
+    setLocationError(null);
+    commitConfig({
+      ...configRef.current,
+      locationMode: 'once',
+    });
+
+    if (typeof navigator === 'undefined' || !navigator.geolocation) {
+      setLocationError('Geolocation is not supported in this browser.');
+      return;
+    }
+
+    isDetectingRef.current = true;
+    setIsDetectingLocation(true);
+
+    try {
+      const pos = await new Promise<GeolocationPosition>((resolve, reject) => {
+        navigator.geolocation.getCurrentPosition(resolve, reject, { timeout: 10000 });
+      });
+      const loc = await reverseGeocodeLocation(
+        pos.coords.latitude,
+        pos.coords.longitude,
+        'Local'
+      );
+      const updatedConfig = commitConfig({
+        ...configRef.current,
+        locationMode: 'once',
+        detectedLocation: loc,
+      });
+      setLocationError(null);
+      await refreshWeatherForConfig(updatedConfig);
+    } catch (err) {
+      setLocationError(getGeolocationErrorMessage(err));
+    } finally {
+      isDetectingRef.current = false;
+      setIsDetectingLocation(false);
+    }
+  }, [commitConfig, refreshWeatherForConfig]);
+
+  const enableOneTimeLocation = useCallback(async () => {
+    setLocationError(null);
+    if (configRef.current.detectedLocation) {
+      const nextConfig = commitConfig({
+        ...configRef.current,
+        locationMode: 'once',
+      });
+      await refreshWeatherForConfig(nextConfig);
+      return;
+    }
+
+    await detectOneTimeLocation();
+  }, [commitConfig, detectOneTimeLocation, refreshWeatherForConfig]);
 
   // Apply DOM attributes & glass surface tokens whenever Responsive UI mode is active
   useEffect(() => {
@@ -151,9 +256,14 @@ export const ResponsiveUiProvider: React.FC<ResponsiveUiProviderProps> = ({
 
   // Visibility-aware 1-minute solar clock ticker + 15-minute weather refresh
   useEffect(() => {
-    if (!isActive) return;
+    if (!isActive) {
+      isDetectingRef.current = false;
+      setIsDetectingLocation(false);
+      setLocationError(null);
+      return;
+    }
     setTickNow(new Date());
-    void refreshWeatherForConfig(config);
+    void refreshWeatherForConfig(configRef.current);
 
     let clockTimer: ReturnType<typeof setInterval> | null = null;
     const startClockTimer = () => {
@@ -177,7 +287,7 @@ export const ResponsiveUiProvider: React.FC<ResponsiveUiProviderProps> = ({
     startClockTimer();
     const weatherTimer = setInterval(() => {
       if (typeof document === 'undefined' || !document.hidden) {
-        void refreshWeatherForConfig(config);
+        void refreshWeatherForConfig(configRef.current);
       }
     }, 15 * 60_000);
 
@@ -198,7 +308,7 @@ export const ResponsiveUiProvider: React.FC<ResponsiveUiProviderProps> = ({
         window.removeEventListener('focus', handleVisibilityOrFocus);
       }
     };
-  }, [isActive, config.locationMode, config.manualLocation?.lat, config.manualLocation?.lon, refreshWeatherForConfig]);
+  }, [isActive, refreshWeatherForConfig]);
 
   const value = useMemo<ResponsiveUiContextValue>(
     () => ({
@@ -206,6 +316,8 @@ export const ResponsiveUiProvider: React.FC<ResponsiveUiProviderProps> = ({
       config,
       weather,
       isRefreshingWeather,
+      isDetectingLocation,
+      locationError,
       autoTimeOfDay,
       timeOfDay,
       effectivePolarity,
@@ -213,12 +325,17 @@ export const ResponsiveUiProvider: React.FC<ResponsiveUiProviderProps> = ({
       refreshWeather,
       selectManualLocation,
       enableAutoLocation,
+      enableOneTimeLocation,
+      detectOneTimeLocation,
+      enableManualLocation,
     }),
     [
       isActive,
       config,
       weather,
       isRefreshingWeather,
+      isDetectingLocation,
+      locationError,
       autoTimeOfDay,
       timeOfDay,
       effectivePolarity,
@@ -226,6 +343,9 @@ export const ResponsiveUiProvider: React.FC<ResponsiveUiProviderProps> = ({
       refreshWeather,
       selectManualLocation,
       enableAutoLocation,
+      enableOneTimeLocation,
+      detectOneTimeLocation,
+      enableManualLocation,
     ]
   );
 
