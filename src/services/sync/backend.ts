@@ -6,7 +6,7 @@ export interface CloudLockerAdapter {
 }
 
 const rawEnvWorkerUrl =
-  (typeof import.meta !== 'undefined' && import.meta.env?.VITE_SYNC_WORKER_URL) ||
+  import.meta.env?.VITE_SYNC_WORKER_URL ||
   (globalThis as any).process?.env?.VITE_SYNC_WORKER_URL ||
   '';
 

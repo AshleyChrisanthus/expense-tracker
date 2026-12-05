@@ -2,6 +2,7 @@ import { describe, it } from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import path from 'node:path';
+import vm from 'node:vm';
 
 describe('Tier 4: Standalone Single-File HTML Bundle Verification', () => {
   const rootHtmlPath = path.resolve(process.cwd(), 'index.html');
@@ -45,6 +46,22 @@ describe('Tier 4: Standalone Single-File HTML Bundle Verification', () => {
     assert.ok(html.includes('</html>'));
     assert.ok(html.includes('<head>'));
     assert.ok(html.includes('</head>'));
+
+    // 5. Classic inline <script> blocks must not contain module-only syntax (e.g. import.meta)
+    const inlineScriptRegex = /<script\b(?![^>]*\bsrc=)[^>]*>([\s\S]*?)<\/script>/gi;
+    let scriptMatch;
+    let inlineScriptCount = 0;
+    while ((scriptMatch = inlineScriptRegex.exec(html)) !== null) {
+      const scriptBody = scriptMatch[1];
+      inlineScriptCount++;
+      assert.equal(
+        /\bimport\.meta\b/.test(scriptBody),
+        false,
+        'Inline classic <script> must not contain import.meta'
+      );
+      new vm.Script(scriptBody);
+    }
+    assert.ok(inlineScriptCount > 0, 'Must verify at least one inline <script> block');
   });
 
   it('should verify make-standalone.js transformation logic on raw Vite singlefile output fixture', () => {

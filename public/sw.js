@@ -1,5 +1,5 @@
 // Service Worker for Expense Tracker PWA
-const CACHE_NAME = 'expense-tracker-vault-fff6ddd4';
+const CACHE_NAME = 'expense-tracker-vault-d6c528c3';
 const PRECACHE_ASSETS = [
   '/',
   '/index.html',
