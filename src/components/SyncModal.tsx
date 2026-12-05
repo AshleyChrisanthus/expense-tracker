@@ -163,7 +163,9 @@ export const SyncModal: React.FC<SyncModalProps> = ({ isOpen, onClose }) => {
     syncManager.updateEndpoint(def);
     setEndpointTestResult({
       ok: true,
-      message: 'Reset to default Cloudflare worker endpoint.'
+      message: def
+        ? 'Reset to default Cloudflare worker endpoint.'
+        : 'Cleared endpoint URL. Enter your deployed Cloudflare Worker URL to sync.'
     });
   };
 

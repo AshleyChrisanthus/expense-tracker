@@ -13,7 +13,7 @@
 ![Dexie IndexedDB](https://img.shields.io/badge/Dexie.js-IndexedDB-orange)
 ![E2EE AES-256-GCM](https://img.shields.io/badge/E2EE-AES--256--GCM-10B981)
 ![PWA Ready](https://img.shields.io/badge/PWA-Offline_Ready-5A0FC8)
-![Tests](https://img.shields.io/badge/Tests-146_passing-22C55E)
+![Tests](https://img.shields.io/badge/Tests-147_passing-22C55E)
 
 [Features](#-features) · [Architecture](#-architecture) · [Tech Stack](#-tech-stack) · [Getting Started](#-getting-started) · [Cloud Sync & Deployment](#-self-hosting-cloud-sync--deployment) · [Testing](#-testing) · [Project Structure](#-project-structure)
 
@@ -145,7 +145,7 @@ You can self-host the zero-knowledge sync backend on Cloudflare Workers free tie
    npm run worker:tail
    ```
 5. **Connect the app**:
-   Open the **Cloud Sync** modal in the app, paste your deployed worker URL into the endpoint field (health check is exposed at `/api/health`), and create or pair a vault.
+   Open the **Cloud Sync** modal in the app, paste your deployed worker URL into the endpoint field (health check is exposed at `/api/health`), and create or pair a vault. Optionally, set `VITE_SYNC_WORKER_URL` in a gitignored `.env.local` file (see `.env.example`) to pre-fill a default endpoint for local dev or private builds.
 
 ### Static PWA Deployment
 - Run `npm run build` and host `index.html`, `manifest.webmanifest`, `sw.js`, and `icons/` on any static hosting provider, or use `npm run deploy:site` (`scripts/deploy_herenow.js`) when configured.
@@ -154,7 +154,7 @@ You can self-host the zero-knowledge sync backend on Cloudflare Workers free tie
 
 ## 🧪 Testing
 
-Run the full 4-tier regression suite (**23 test suites / 146 tests**):
+Run the full 4-tier regression suite (**23 test suites / 147 tests**):
 
 ```bash
 npm test

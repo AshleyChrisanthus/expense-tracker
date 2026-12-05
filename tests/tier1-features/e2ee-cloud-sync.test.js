@@ -368,4 +368,19 @@ describe('Tier 1: End-to-End Encrypted (E2EE) Cloud Sync & QR Pairing (Issue #19
       restoreFetch();
     }
   });
+
+  it('should leave default Cloudflare worker URL blank when VITE_SYNC_WORKER_URL is unset and guard empty endpoints', async () => {
+    const { DEFAULT_CLOUDFLARE_WORKER_URL, CustomWorkerLocker } = await getSyncModules();
+    assert.equal(DEFAULT_CLOUDFLARE_WORKER_URL, '');
+
+    const locker = new CustomWorkerLocker('');
+    await assert.rejects(
+      () => locker.get('vault123'),
+      /Cloud sync endpoint is not configured/
+    );
+    await assert.rejects(
+      () => locker.put('vault123', { version: 1, iv: 'x', ciphertext: 'y', updatedAt: new Date().toISOString() }),
+      /Cloud sync endpoint is not configured/
+    );
+  });
 });

@@ -5,7 +5,14 @@ export interface CloudLockerAdapter {
   put(vaultId: string, envelope: EncryptedVaultEnvelope): Promise<boolean>;
 }
 
-export const DEFAULT_CLOUDFLARE_WORKER_URL = 'https://sync-worker.example.workers.dev';
+const rawEnvWorkerUrl =
+  (typeof import.meta !== 'undefined' && import.meta.env?.VITE_SYNC_WORKER_URL) ||
+  (globalThis as any).process?.env?.VITE_SYNC_WORKER_URL ||
+  '';
+
+export const DEFAULT_CLOUDFLARE_WORKER_URL: string = String(rawEnvWorkerUrl)
+  .trim()
+  .replace(/\/+$/, '');
 
 /**
  * Default Public Zero-Knowledge REST Relay
@@ -117,6 +124,9 @@ export class CustomWorkerLocker implements CloudLockerAdapter {
   }
 
   async get(vaultId: string): Promise<EncryptedVaultEnvelope | null> {
+    if (!this.endpoint) {
+      throw new Error('Cloud sync endpoint is not configured. Open Cloud Sync settings and enter your Cloudflare Worker URL.');
+    }
     const url = `${this.endpoint}/api/vault/${encodeURIComponent(vaultId)}`;
     const controller = new AbortController();
     const timer = setTimeout(() => controller.abort(), 10000);
@@ -148,6 +158,9 @@ export class CustomWorkerLocker implements CloudLockerAdapter {
   }
 
   async put(vaultId: string, envelope: EncryptedVaultEnvelope): Promise<boolean> {
+    if (!this.endpoint) {
+      throw new Error('Cloud sync endpoint is not configured. Open Cloud Sync settings and enter your Cloudflare Worker URL.');
+    }
     const url = `${this.endpoint}/api/vault/${encodeURIComponent(vaultId)}`;
     const controller = new AbortController();
     const timer = setTimeout(() => controller.abort(), 10000);

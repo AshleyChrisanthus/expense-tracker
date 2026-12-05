@@ -1,5 +1,13 @@
 /// <reference types="vite/client" />
 
+interface ImportMetaEnv {
+  readonly VITE_SYNC_WORKER_URL?: string;
+}
+
+interface ImportMeta {
+  readonly env: ImportMetaEnv;
+}
+
 // Ambient declarations for File System Access API
 interface FileSystemHandlePermissionDescriptor {
   mode?: 'read' | 'readwrite';
