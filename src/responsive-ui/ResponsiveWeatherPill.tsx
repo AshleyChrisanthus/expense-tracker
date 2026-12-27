@@ -1,4 +1,4 @@
-import React, { useEffect, useRef, useState } from 'react';
+import React, { useId, useRef, useState } from 'react';
 import {
   Cloud,
   CloudLightning,
@@ -17,6 +17,8 @@ import {
 import { getTimeOfDayLabel } from './atmosphereService';
 import { useResponsiveUi } from './ResponsiveUiContext';
 import type { TimeOfDay } from './types';
+import { useFocusTrap } from '../hooks/useFocusTrap';
+import { IconButton } from '../components/ui/IconButton';
 
 const SKY_OPTIONS: Array<{ value: 'auto' | TimeOfDay; label: string }> = [
   { value: 'auto', label: 'Auto' },
@@ -30,31 +32,31 @@ const SKY_OPTIONS: Array<{ value: 'auto' | TimeOfDay; label: string }> = [
 export function renderWeatherGlyph(code: number, isDay: boolean, size: number = 16) {
   if (code === 0) {
     return isDay ? (
-      <Sun size={size} style={{ color: '#f59e0b' }} />
+      <Sun size={size} style={{ color: '#f59e0b' }} aria-hidden="true" />
     ) : (
-      <Moon size={size} style={{ color: '#c7d2fe' }} />
+      <Moon size={size} style={{ color: '#c7d2fe' }} aria-hidden="true" />
     );
   }
   if (code >= 1 && code <= 2) {
     return isDay ? (
-      <CloudSun size={size} style={{ color: '#fbbf24' }} />
+      <CloudSun size={size} style={{ color: '#fbbf24' }} aria-hidden="true" />
     ) : (
-      <Cloud size={size} style={{ color: '#cbd5e1' }} />
+      <Cloud size={size} style={{ color: '#cbd5e1' }} aria-hidden="true" />
     );
   }
   if (code === 3 || code === 45 || code === 48) {
-    return <Cloud size={size} style={{ color: '#94a3b8' }} />;
+    return <Cloud size={size} style={{ color: '#94a3b8' }} aria-hidden="true" />;
   }
   if ((code >= 51 && code <= 67) || (code >= 80 && code <= 82)) {
-    return <CloudRain size={size} style={{ color: '#38bdf8' }} />;
+    return <CloudRain size={size} style={{ color: '#38bdf8' }} aria-hidden="true" />;
   }
   if ((code >= 71 && code <= 77) || code === 85 || code === 86) {
-    return <CloudSnow size={size} style={{ color: '#bfdbfe' }} />;
+    return <CloudSnow size={size} style={{ color: '#bfdbfe' }} aria-hidden="true" />;
   }
   if (code >= 95) {
-    return <CloudLightning size={size} style={{ color: '#fbbf24' }} />;
+    return <CloudLightning size={size} style={{ color: '#fbbf24' }} aria-hidden="true" />;
   }
-  return <CloudSun size={size} style={{ color: '#fbbf24' }} />;
+  return <CloudSun size={size} style={{ color: '#fbbf24' }} aria-hidden="true" />;
 }
 
 interface ResponsiveWeatherPillProps {
@@ -78,24 +80,13 @@ export const ResponsiveWeatherPill: React.FC<ResponsiveWeatherPillProps> = ({
   } = useResponsiveUi();
   const [isOpen, setIsOpen] = useState(false);
   const rootRef = useRef<HTMLDivElement | null>(null);
-
-  useEffect(() => {
-    if (!isOpen) return;
-    const handleOutside = (e: MouseEvent) => {
-      if (rootRef.current && !rootRef.current.contains(e.target as Node)) {
-        setIsOpen(false);
-      }
-    };
-    const handleEsc = (e: KeyboardEvent) => {
-      if (e.key === 'Escape') setIsOpen(false);
-    };
-    window.addEventListener('mousedown', handleOutside);
-    window.addEventListener('keydown', handleEsc);
-    return () => {
-      window.removeEventListener('mousedown', handleOutside);
-      window.removeEventListener('keydown', handleEsc);
-    };
-  }, [isOpen]);
+  const popoverId = useId();
+  const popoverRef = useFocusTrap<HTMLDivElement>({
+    isOpen,
+    mode: 'popover',
+    onClose: () => setIsOpen(false),
+    outsideClickRootRef: rootRef,
+  });
 
   if (!isActive || !config.showWeatherPill) return null;
 
@@ -111,6 +102,10 @@ export const ResponsiveWeatherPill: React.FC<ResponsiveWeatherPillProps> = ({
       <button
         type="button"
         onClick={() => setIsOpen((prev) => !prev)}
+        aria-expanded={isOpen}
+        aria-haspopup="dialog"
+        aria-controls={isOpen ? popoverId : undefined}
+        aria-label={`Weather in ${weather.city}: ${weather.temperature} degrees, ${weather.conditionText}`}
         className="rui-pill inline-flex items-center gap-1.5 px-3 py-1.5 rounded-full text-xs font-semibold cursor-pointer transition-transform hover:scale-[1.02] active:scale-[0.98]"
         style={{ color: 'var(--text-primary)' }}
         title={`${weather.city}: ${weather.temperature}° · ${weather.conditionText} (${getTimeOfDayLabel(timeOfDay)})`}
@@ -126,11 +121,18 @@ export const ResponsiveWeatherPill: React.FC<ResponsiveWeatherPillProps> = ({
       </button>
 
       {isOpen && (
-        <div className="rui-sheet absolute right-0 mt-2.5 w-80 p-5 z-50 rui-animate-fade-in">
+        <div
+          id={popoverId}
+          ref={popoverRef}
+          role="dialog"
+          aria-label={`Live weather and sky atmosphere for ${weather.city}`}
+          tabIndex={-1}
+          className="rui-sheet absolute right-0 mt-2.5 w-80 max-w-[calc(100vw-2rem)] p-5 z-50 rui-animate-fade-in"
+        >
           {/* Header: Location & Refresh */}
           <div className="flex items-center justify-between mb-3">
             <div className="flex items-center gap-1.5 min-w-0">
-              <MapPin size={13} style={{ color: 'var(--accent)' }} className="shrink-0" />
+              <MapPin size={13} style={{ color: 'var(--accent)' }} className="shrink-0" aria-hidden="true" />
               <span
                 className="text-xs font-semibold uppercase tracking-wide truncate"
                 style={{ color: 'var(--text-primary)' }}
@@ -141,7 +143,7 @@ export const ResponsiveWeatherPill: React.FC<ResponsiveWeatherPillProps> = ({
                 className="text-[10px] px-1.5 py-0.5 rounded-full font-medium shrink-0"
                 style={{
                   backgroundColor: 'var(--accent-bg)',
-                  color: 'var(--accent)',
+                  color: 'var(--accent-text, var(--accent))',
                 }}
               >
                 {locBadgeLabel}
@@ -149,27 +151,23 @@ export const ResponsiveWeatherPill: React.FC<ResponsiveWeatherPillProps> = ({
             </div>
             <div className="flex items-center gap-1 shrink-0">
               {config.locationMode === 'once' && (
-                <button
-                  type="button"
+                <IconButton
+                  ariaLabel="Reload device location"
                   disabled={isDetectingLocation}
                   onClick={() => void detectOneTimeLocation()}
                   className="p-1.5 rounded-full transition-colors cursor-pointer disabled:opacity-50 disabled:cursor-not-allowed"
                   style={{ color: 'var(--text-secondary)' }}
                   title="Reload device location (One-Time GPS)"
-                  aria-label="Reload device location"
-                >
-                  <LocateFixed size={13} className={isDetectingLocation ? 'animate-pulse' : ''} />
-                </button>
+                  icon={<LocateFixed size={13} />}
+                />
               )}
-              <button
-                type="button"
+              <IconButton
+                ariaLabel="Refresh live weather"
                 onClick={() => void refreshWeather()}
                 className="p-1.5 rounded-full transition-colors cursor-pointer"
                 style={{ color: 'var(--text-secondary)' }}
-                title="Refresh live weather"
-              >
-                <RefreshCw size={13} className={isRefreshingWeather ? 'animate-spin' : ''} />
-              </button>
+                icon={<RefreshCw size={13} className={isRefreshingWeather ? 'animate-spin' : ''} />}
+              />
             </div>
           </div>
 
@@ -178,9 +176,9 @@ export const ResponsiveWeatherPill: React.FC<ResponsiveWeatherPillProps> = ({
               role="alert"
               className="mb-3 px-2.5 py-1.5 rounded-xl border text-[11px] leading-snug"
               style={{
-                borderColor: 'rgba(239, 68, 68, 0.35)',
-                backgroundColor: 'rgba(239, 68, 68, 0.1)',
-                color: '#ef4444',
+                borderColor: 'var(--status-expense-border)',
+                backgroundColor: 'var(--status-expense-bg)',
+                color: 'var(--status-expense-text)',
               }}
             >
               {locationError}
@@ -204,7 +202,7 @@ export const ResponsiveWeatherPill: React.FC<ResponsiveWeatherPillProps> = ({
                 style={{ color: 'var(--text-secondary)' }}
               >
                 <span>H: {weather.high}°</span>
-                <span>·</span>
+                <span aria-hidden="true">·</span>
                 <span>L: {weather.low}°</span>
               </div>
             </div>
@@ -226,11 +224,11 @@ export const ResponsiveWeatherPill: React.FC<ResponsiveWeatherPillProps> = ({
             style={{ borderColor: 'var(--border-light)', color: 'var(--text-secondary)' }}
           >
             <div className="flex items-center gap-1.5">
-              <Droplets size={12} style={{ color: '#0ea5e9' }} />
+              <Droplets size={12} style={{ color: '#0ea5e9' }} aria-hidden="true" />
               <span>Humidity {weather.humidity}%</span>
             </div>
             <div className="flex items-center gap-1.5">
-              <Wind size={12} style={{ color: '#14b8a6' }} />
+              <Wind size={12} style={{ color: '#14b8a6' }} aria-hidden="true" />
               <span>Wind {weather.windSpeed} km/h</span>
             </div>
           </div>
@@ -282,25 +280,26 @@ export const ResponsiveWeatherPill: React.FC<ResponsiveWeatherPillProps> = ({
                     onOpenSettings();
                   }}
                   className="inline-flex items-center gap-1 text-[10px] font-semibold cursor-pointer"
-                  style={{ color: 'var(--accent)' }}
+                  style={{ color: 'var(--accent-text, var(--accent))' }}
                 >
-                  <SlidersHorizontal size={11} />
+                  <SlidersHorizontal size={11} aria-hidden="true" />
                   <span>Location & FX</span>
                 </button>
               )}
             </div>
-            <div className="grid grid-cols-3 gap-1">
+            <div className="grid grid-cols-3 gap-1" role="group" aria-label="Sky atmosphere phase">
               {SKY_OPTIONS.map((opt) => {
                 const active = config.skyOverride === opt.value;
                 return (
                   <button
                     key={opt.value}
                     type="button"
+                    aria-pressed={active}
                     onClick={() => updateConfig({ skyOverride: opt.value })}
                     className="px-2 py-1 rounded-xl text-[11px] font-medium transition-all cursor-pointer"
                     style={
                       active
-                        ? { backgroundColor: 'var(--accent)', color: '#ffffff' }
+                        ? { backgroundColor: 'var(--accent)', color: 'var(--accent-fg)' }
                         : { backgroundColor: 'var(--bg-hover)', color: 'var(--text-secondary)' }
                     }
                   >

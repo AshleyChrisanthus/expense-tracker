@@ -1,6 +1,8 @@
 import React, { useEffect, useState } from 'react';
-import { CalendarPlus, ChevronLeft, ChevronRight, X } from 'lucide-react';
+import { CalendarPlus, ChevronLeft, ChevronRight } from 'lucide-react';
 import { Transaction } from '../types/expense';
+import { ModalDialog } from './ui/ModalDialog';
+import { IconButton } from './ui/IconButton';
 
 interface RepeatDateModalProps {
   isOpen: boolean;
@@ -39,17 +41,6 @@ export const RepeatDateModal: React.FC<RepeatDateModalProps> = ({
     }
   }, [isOpen, transaction, todayStr]);
 
-  useEffect(() => {
-    if (!isOpen) return;
-    const handleKeyDown = (e: KeyboardEvent) => {
-      if (e.key === 'Escape') {
-        onClose();
-      }
-    };
-    window.addEventListener('keydown', handleKeyDown);
-    return () => window.removeEventListener('keydown', handleKeyDown);
-  }, [isOpen, onClose]);
-
   if (!isOpen || !transaction) return null;
 
   const quickDates = [
@@ -76,188 +67,159 @@ export const RepeatDateModal: React.FC<RepeatDateModalProps> = ({
   };
 
   return (
-    <div
-      className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-black/60 backdrop-blur-sm animate-fade-in"
-      onClick={onClose}
-    >
-      <div
-        className="apple-card w-full max-w-md overflow-hidden shadow-2xl flex flex-col animate-scale-up border border-[var(--border-light)]"
-        onClick={(e) => e.stopPropagation()}
-        role="dialog"
-        aria-modal="true"
-        aria-labelledby="repeat-date-modal-title"
-      >
-        {/* Modal Header */}
-        <div className="flex items-center justify-between p-4 sm:p-5 border-b border-[var(--border-light)] shrink-0">
-          <div className="flex items-center gap-2.5">
-            <div className="p-2 rounded-xl bg-purple-500/15 text-purple-400">
-              <CalendarPlus className="w-5 h-5" />
-            </div>
-            <div>
-              <h2
-                id="repeat-date-modal-title"
-                className="text-base sm:text-lg font-semibold text-[var(--text-primary)]"
-              >
-                Repeat on Date
-              </h2>
-              <p className="text-xs text-[var(--text-secondary)]">
-                Choose the date to log this transaction
-              </p>
-            </div>
-          </div>
+    <ModalDialog
+      isOpen={isOpen}
+      onClose={onClose}
+      title="Repeat on Date"
+      subtitle="Choose the date to log this transaction"
+      titleId="repeat-date-modal-title"
+      variant="apple-card"
+      maxWidthClass="max-w-md"
+      closeLabel="Close modal"
+      icon={
+        <div className="p-2 rounded-xl bg-[var(--status-accent-bg)] text-[var(--status-accent-text)]">
+          <CalendarPlus className="w-5 h-5" aria-hidden="true" />
+        </div>
+      }
+      bodyClassName="p-4 sm:p-5"
+      footer={
+        <div className="flex items-center justify-end gap-2 flex-wrap">
           <button
             type="button"
             onClick={onClose}
-            className="p-1.5 rounded-lg text-[var(--text-secondary)] hover:text-[var(--text-primary)] hover:bg-[var(--bg-secondary)] transition-colors cursor-pointer"
-            aria-label="Close modal"
+            className="apple-btn apple-btn-secondary text-xs"
           >
-            <X className="w-5 h-5" />
+            Cancel
+          </button>
+          <button
+            type="submit"
+            form="repeat-date-modal-form"
+            disabled={!isFormValid}
+            className="apple-btn apple-btn-primary text-xs font-semibold disabled:opacity-50"
+          >
+            Repeat for {selectedDate || '...'}
           </button>
         </div>
-
-        {/* Modal Body */}
-        <form onSubmit={handleSubmit} className="p-4 sm:p-5 space-y-4">
-          {/* Transaction Preview */}
-          <div className="p-3 rounded-xl bg-[var(--bg-secondary)] border border-[var(--border-light)] flex items-center justify-between gap-3">
-            <div className="min-w-0">
-              <div className="text-sm font-medium text-[var(--text-primary)] truncate">
-                {transaction.description}
-              </div>
-              <div className="text-xs text-[var(--text-secondary)]">
-                {transaction.category} &middot; Originally {transaction.date}
-              </div>
+      }
+    >
+      <form id="repeat-date-modal-form" onSubmit={handleSubmit} className="space-y-4">
+        {/* Transaction Preview */}
+        <div className="p-3 rounded-xl bg-[var(--bg-secondary)] border border-[var(--border-light)] flex items-center justify-between gap-3 flex-wrap">
+          <div className="min-w-0">
+            <div className="text-sm font-medium text-[var(--text-primary)] break-words">
+              {transaction.description}
             </div>
-            <div className="text-sm font-semibold text-[var(--text-primary)] shrink-0">
-              ${transaction.amount.toFixed(2)}
+            <div className="text-xs text-[var(--text-secondary)]">
+              {transaction.category} &middot; Originally {transaction.date}
             </div>
           </div>
-
-          {/* Quick-Pick Date Pills */}
-          <div className="space-y-1.5">
-            <span className="text-xs font-medium text-[var(--text-secondary)] block">
-              Quick Select
-            </span>
-            <div className="grid grid-cols-3 gap-2">
-              {quickDates.map((item) => {
-                const isActive = selectedDate === item.value;
-                return (
-                  <button
-                    key={item.label}
-                    type="button"
-                    onClick={() => setSelectedDate(item.value)}
-                    className={`px-2.5 py-2 rounded-xl text-xs font-medium border transition-colors cursor-pointer ${
-                      isActive
-                        ? 'bg-purple-500/20 border-purple-500/50 text-purple-300'
-                        : 'bg-[var(--bg-secondary)] border-[var(--border-light)] text-[var(--text-secondary)] hover:text-[var(--text-primary)] hover:border-purple-500/30'
-                    }`}
-                  >
-                    {item.label}
-                  </button>
-                );
-              })}
-            </div>
+          <div className="text-sm font-semibold text-[var(--text-primary)] font-mono shrink-0">
+            ${transaction.amount.toFixed(2)}
           </div>
+        </div>
 
-          {/* Description Input */}
-          <div className="space-y-1.5">
-            <label
-              htmlFor="repeat-target-description"
-              className="text-xs font-medium text-[var(--text-secondary)] block"
-            >
-              Description
-            </label>
+        {/* Quick-Pick Date Pills */}
+        <div className="space-y-1.5">
+          <span className="text-xs font-medium text-[var(--text-secondary)] block">
+            Quick Select
+          </span>
+          <div className="grid grid-cols-3 gap-2">
+            {quickDates.map((item) => {
+              const isActive = selectedDate === item.value;
+              return (
+                <button
+                  key={item.label}
+                  type="button"
+                  aria-pressed={isActive}
+                  onClick={() => setSelectedDate(item.value)}
+                  className={`px-2.5 py-2 rounded-xl text-xs font-medium border transition-colors cursor-pointer ${
+                    isActive
+                      ? 'bg-[var(--status-accent-bg)] border-[var(--status-accent-border)] text-[var(--status-accent-text)] font-semibold'
+                      : 'bg-[var(--bg-secondary)] border-[var(--border-light)] text-[var(--text-secondary)] hover:text-[var(--text-primary)]'
+                  }`}
+                >
+                  {item.label}
+                </button>
+              );
+            })}
+          </div>
+        </div>
+
+        {/* Description Input */}
+        <div className="space-y-1.5">
+          <label
+            htmlFor="repeat-target-description"
+            className="text-xs font-medium text-[var(--text-secondary)] block"
+          >
+            Description
+          </label>
+          <input
+            id="repeat-target-description"
+            type="text"
+            value={descriptionInput}
+            onChange={(e) => setDescriptionInput(e.target.value)}
+            required
+            className="apple-input text-sm"
+          />
+        </div>
+
+        {/* Target Date Input */}
+        <div className="space-y-1.5">
+          <label
+            htmlFor="repeat-target-date"
+            className="text-xs font-medium text-[var(--text-secondary)] block"
+          >
+            Target Date
+          </label>
+          <div className="flex items-center gap-2">
+            <IconButton
+              ariaLabel="Previous day"
+              onClick={() => handleStepDate(-1)}
+              className="p-2.5 rounded-xl bg-[var(--bg-secondary)] border border-[var(--input-border)] text-[var(--text-secondary)] hover:text-[var(--text-primary)] transition-colors cursor-pointer shrink-0"
+              icon={<ChevronLeft className="w-4 h-4" />}
+            />
             <input
-              id="repeat-target-description"
-              type="text"
-              value={descriptionInput}
-              onChange={(e) => setDescriptionInput(e.target.value)}
+              id="repeat-target-date"
+              type="date"
+              value={selectedDate}
+              onChange={(e) => setSelectedDate(e.target.value)}
               required
-              className="w-full px-3 py-2.5 rounded-xl bg-[var(--bg-secondary)] border border-[var(--border-light)] text-sm text-[var(--text-primary)] focus:outline-none focus:border-purple-500/60"
+              className="apple-input flex-1 min-w-0 text-sm"
+            />
+            <IconButton
+              ariaLabel="Next day"
+              onClick={() => handleStepDate(1)}
+              className="p-2.5 rounded-xl bg-[var(--bg-secondary)] border border-[var(--input-border)] text-[var(--text-secondary)] hover:text-[var(--text-primary)] transition-colors cursor-pointer shrink-0"
+              icon={<ChevronRight className="w-4 h-4" />}
             />
           </div>
+        </div>
 
-          {/* Target Date Input */}
-          <div className="space-y-1.5">
-            <label
-              htmlFor="repeat-target-date"
-              className="text-xs font-medium text-[var(--text-secondary)] block"
-            >
-              Target Date
-            </label>
-            <div className="flex items-center gap-2">
-              <button
-                type="button"
-                onClick={() => handleStepDate(-1)}
-                className="p-2.5 rounded-xl bg-[var(--bg-secondary)] border border-[var(--border-light)] text-[var(--text-secondary)] hover:text-[var(--text-primary)] hover:border-purple-500/40 transition-colors cursor-pointer shrink-0"
-                title="Previous day"
-                aria-label="Previous day"
-              >
-                <ChevronLeft className="w-4 h-4" />
-              </button>
-              <input
-                id="repeat-target-date"
-                type="date"
-                value={selectedDate}
-                onChange={(e) => setSelectedDate(e.target.value)}
-                required
-                className="flex-1 min-w-0 px-3 py-2.5 rounded-xl bg-[var(--bg-secondary)] border border-[var(--border-light)] text-sm text-[var(--text-primary)] focus:outline-none focus:border-purple-500/60"
-              />
-              <button
-                type="button"
-                onClick={() => handleStepDate(1)}
-                className="p-2.5 rounded-xl bg-[var(--bg-secondary)] border border-[var(--border-light)] text-[var(--text-secondary)] hover:text-[var(--text-primary)] hover:border-purple-500/40 transition-colors cursor-pointer shrink-0"
-                title="Next day"
-                aria-label="Next day"
-              >
-                <ChevronRight className="w-4 h-4" />
-              </button>
-            </div>
+        {/* Amount Input */}
+        <div className="space-y-1.5">
+          <label
+            htmlFor="repeat-target-amount"
+            className="text-xs font-medium text-[var(--text-secondary)] block"
+          >
+            Amount
+          </label>
+          <div className="flex items-center gap-2 rounded-xl bg-[var(--input-bg)] border border-[var(--input-border)] px-3 focus-ring-within">
+            <span className="text-sm text-[var(--text-secondary)] select-none" aria-hidden="true">
+              $
+            </span>
+            <input
+              id="repeat-target-amount"
+              type="number"
+              step="0.01"
+              min="0"
+              value={amountInput}
+              onChange={(e) => setAmountInput(e.target.value)}
+              required
+              className="w-full py-2.5 bg-transparent text-sm text-[var(--text-primary)]"
+            />
           </div>
-
-          {/* Amount Input */}
-          <div className="space-y-1.5">
-            <label
-              htmlFor="repeat-target-amount"
-              className="text-xs font-medium text-[var(--text-secondary)] block"
-            >
-              Amount
-            </label>
-            <div className="relative">
-              <span className="absolute left-3 top-1/2 -translate-y-1/2 text-sm text-[var(--text-secondary)] pointer-events-none">
-                $
-              </span>
-              <input
-                id="repeat-target-amount"
-                type="number"
-                step="0.01"
-                min="0"
-                value={amountInput}
-                onChange={(e) => setAmountInput(e.target.value)}
-                required
-                className="w-full pl-7 pr-3 py-2.5 rounded-xl bg-[var(--bg-secondary)] border border-[var(--border-light)] text-sm text-[var(--text-primary)] focus:outline-none focus:border-purple-500/60"
-              />
-            </div>
-          </div>
-
-          {/* Actions */}
-          <div className="flex items-center justify-end gap-2 pt-2">
-            <button
-              type="button"
-              onClick={onClose}
-              className="px-4 py-2 rounded-xl text-xs font-medium text-[var(--text-secondary)] hover:text-[var(--text-primary)] hover:bg-[var(--bg-secondary)] transition-colors cursor-pointer"
-            >
-              Cancel
-            </button>
-            <button
-              type="submit"
-              disabled={!isFormValid}
-              className="px-4 py-2 rounded-xl text-xs font-semibold bg-purple-600 hover:bg-purple-500 disabled:opacity-50 text-white transition-colors cursor-pointer"
-            >
-              Repeat for {selectedDate || '...'}
-            </button>
-          </div>
-        </form>
-      </div>
-    </div>
+        </div>
+      </form>
+    </ModalDialog>
   );
 };

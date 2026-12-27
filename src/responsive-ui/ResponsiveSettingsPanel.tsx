@@ -16,6 +16,8 @@ import {
 } from './atmosphereService';
 import { useResponsiveUi } from './ResponsiveUiContext';
 import type { SavedLocation, TimeOfDay } from './types';
+import { FormField } from '../components/ui/FormField';
+import { useLiveAnnouncer } from '../components/ui/LiveAnnouncer';
 
 const SKY_OPTIONS: Array<{ value: 'auto' | TimeOfDay; label: string }> = [
   { value: 'auto', label: 'Auto (Solar)' },
@@ -43,6 +45,7 @@ export const ResponsiveSettingsPanel: React.FC = () => {
     detectOneTimeLocation,
     enableManualLocation,
   } = useResponsiveUi();
+  const { announceDebounced } = useLiveAnnouncer();
 
   const [cityQuery, setCityQuery] = useState('');
   const [searchResults, setSearchResults] = useState<SavedLocation[]>([]);
@@ -58,11 +61,19 @@ export const ResponsiveSettingsPanel: React.FC = () => {
 
     let cancelled = false;
     setIsSearching(true);
+    announceDebounced('city-search', 'Searching cities...', 300);
     const timer = setTimeout(async () => {
       const results = await searchLocations(trimmed);
       if (!cancelled) {
         setSearchResults(results);
         setIsSearching(false);
+        announceDebounced(
+          'city-search',
+          results.length === 0
+            ? 'No matching cities found.'
+            : `Found ${results.length} matching ${results.length === 1 ? 'city' : 'cities'}.`,
+          300
+        );
       }
     }, 300);
 
@@ -70,7 +81,7 @@ export const ResponsiveSettingsPanel: React.FC = () => {
       cancelled = true;
       clearTimeout(timer);
     };
-  }, [cityQuery]);
+  }, [cityQuery, announceDebounced]);
 
   const handlePickLocation = async (loc: SavedLocation) => {
     setCityQuery('');
@@ -94,9 +105,9 @@ export const ResponsiveSettingsPanel: React.FC = () => {
       }}
     >
       {/* Section Header */}
-      <div className="flex items-center justify-between gap-2">
+      <div className="flex items-center justify-between gap-2 flex-wrap">
         <div className="flex items-center gap-2">
-          <CloudSun className="w-4 h-4" style={{ color: 'var(--accent)' }} />
+          <CloudSun className="w-4 h-4" style={{ color: 'var(--accent-text, var(--accent))' }} aria-hidden="true" />
           <div>
             <p className="text-xs font-semibold" style={{ color: 'var(--text-primary)' }}>
               Responsive UI Atmosphere
@@ -118,14 +129,14 @@ export const ResponsiveSettingsPanel: React.FC = () => {
           }}
           title="Refresh live weather"
         >
-          <RefreshCw className={`w-3 h-3 ${isRefreshingWeather ? 'animate-spin' : ''}`} />
+          <RefreshCw className={`w-3 h-3 ${isRefreshingWeather ? 'animate-spin' : ''}`} aria-hidden="true" />
           <span>Refresh</span>
         </button>
       </div>
 
       {/* Location Source: Auto GPS vs One-Time GPS vs Manual City */}
       <div className="space-y-2">
-        <div className="flex items-center justify-between gap-2">
+        <div className="flex items-center justify-between gap-2 flex-wrap">
           <span
             className="text-[11px] font-semibold uppercase tracking-wider shrink-0"
             style={{ color: 'var(--text-secondary)' }}
@@ -135,16 +146,17 @@ export const ResponsiveSettingsPanel: React.FC = () => {
           {activeSavedLoc && (
             <span
               className="text-[11px] font-medium truncate max-w-[60%] text-right"
-              style={{ color: 'var(--accent)' }}
+              style={{ color: 'var(--accent-text, var(--accent))' }}
             >
               {formatLocationLabel(activeSavedLoc)}
             </span>
           )}
         </div>
 
-        <div className="grid grid-cols-3 gap-1.5">
+        <div className="grid grid-cols-3 gap-1.5" role="group" aria-label="Location source">
           <button
             type="button"
+            aria-pressed={config.locationMode === 'auto'}
             onClick={() => void enableAutoLocation()}
             className="px-2 py-2 rounded-xl text-[11px] sm:text-xs font-medium border flex items-center justify-center gap-1 cursor-pointer transition-all"
             style={
@@ -152,7 +164,7 @@ export const ResponsiveSettingsPanel: React.FC = () => {
                 ? {
                     backgroundColor: 'var(--accent)',
                     borderColor: 'var(--accent)',
-                    color: '#ffffff',
+                    color: 'var(--accent-fg)',
                   }
                 : {
                     backgroundColor: 'var(--bg-hover)',
@@ -161,12 +173,13 @@ export const ResponsiveSettingsPanel: React.FC = () => {
                   }
             }
           >
-            <Compass className="w-3.5 h-3.5 shrink-0" />
+            <Compass className="w-3.5 h-3.5 shrink-0" aria-hidden="true" />
             <span>Auto GPS</span>
           </button>
 
           <button
             type="button"
+            aria-pressed={config.locationMode === 'once'}
             onClick={() => void enableOneTimeLocation()}
             className="px-2 py-2 rounded-xl text-[11px] sm:text-xs font-medium border flex items-center justify-center gap-1 cursor-pointer transition-all"
             style={
@@ -174,7 +187,7 @@ export const ResponsiveSettingsPanel: React.FC = () => {
                 ? {
                     backgroundColor: 'var(--accent)',
                     borderColor: 'var(--accent)',
-                    color: '#ffffff',
+                    color: 'var(--accent-fg)',
                   }
                 : {
                     backgroundColor: 'var(--bg-hover)',
@@ -183,12 +196,13 @@ export const ResponsiveSettingsPanel: React.FC = () => {
                   }
             }
           >
-            <LocateFixed className="w-3.5 h-3.5 shrink-0" />
+            <LocateFixed className="w-3.5 h-3.5 shrink-0" aria-hidden="true" />
             <span>One-Time GPS</span>
           </button>
 
           <button
             type="button"
+            aria-pressed={config.locationMode === 'manual'}
             onClick={() => void enableManualLocation()}
             className="px-2 py-2 rounded-xl text-[11px] sm:text-xs font-medium border flex items-center justify-center gap-1 cursor-pointer transition-all"
             style={
@@ -196,7 +210,7 @@ export const ResponsiveSettingsPanel: React.FC = () => {
                 ? {
                     backgroundColor: 'var(--accent)',
                     borderColor: 'var(--accent)',
-                    color: '#ffffff',
+                    color: 'var(--accent-fg)',
                   }
                 : {
                     backgroundColor: 'var(--bg-hover)',
@@ -205,7 +219,7 @@ export const ResponsiveSettingsPanel: React.FC = () => {
                   }
             }
           >
-            <MapPin className="w-3.5 h-3.5 shrink-0" />
+            <MapPin className="w-3.5 h-3.5 shrink-0" aria-hidden="true" />
             <span>Manual City</span>
           </button>
         </div>
@@ -213,14 +227,14 @@ export const ResponsiveSettingsPanel: React.FC = () => {
         {config.locationMode === 'once' && (
           <div className="space-y-1.5 pt-0.5">
             <div
-              className="flex items-center justify-between gap-2.5 px-3 py-2.5 rounded-xl border"
+              className="flex items-center justify-between gap-2.5 px-3 py-2.5 rounded-xl border flex-wrap"
               style={{
                 backgroundColor: 'var(--bg-primary)',
                 borderColor: 'var(--border-light)',
               }}
             >
               <div className="min-w-0">
-                <p className="text-xs font-semibold truncate" style={{ color: 'var(--text-primary)' }}>
+                <p className="text-xs font-semibold break-words" style={{ color: 'var(--text-primary)' }}>
                   {config.detectedLocation
                     ? formatLocationLabel(config.detectedLocation)
                     : 'No GPS location saved yet.'}
@@ -239,22 +253,22 @@ export const ResponsiveSettingsPanel: React.FC = () => {
                 style={{
                   backgroundColor: 'var(--bg-hover)',
                   borderColor: 'var(--border-light)',
-                  color: 'var(--accent)',
+                  color: 'var(--accent-text, var(--accent))',
                 }}
               >
                 {isDetectingLocation ? (
                   <>
-                    <RefreshCw className="w-3 h-3 animate-spin" />
+                    <RefreshCw className="w-3 h-3 animate-spin" aria-hidden="true" />
                     <span>Detecting…</span>
                   </>
                 ) : config.detectedLocation ? (
                   <>
-                    <RefreshCw className="w-3 h-3" />
+                    <RefreshCw className="w-3 h-3" aria-hidden="true" />
                     <span>Reload Location</span>
                   </>
                 ) : (
                   <>
-                    <LocateFixed className="w-3 h-3" />
+                    <LocateFixed className="w-3 h-3" aria-hidden="true" />
                     <span>Detect Location</span>
                   </>
                 )}
@@ -266,9 +280,9 @@ export const ResponsiveSettingsPanel: React.FC = () => {
                 role="alert"
                 className="px-3 py-2 rounded-xl border text-[11px] leading-snug"
                 style={{
-                  borderColor: 'rgba(239, 68, 68, 0.35)',
-                  backgroundColor: 'rgba(239, 68, 68, 0.1)',
-                  color: '#ef4444',
+                  borderColor: 'var(--status-expense-border)',
+                  backgroundColor: 'var(--status-expense-bg)',
+                  color: 'var(--status-expense-text)',
                 }}
               >
                 {locationError}
@@ -279,18 +293,21 @@ export const ResponsiveSettingsPanel: React.FC = () => {
 
         {config.locationMode === 'manual' && (
           <div className="space-y-1.5 pt-1">
-            <div className="relative">
+            <div className="flex items-center gap-2 px-3 rounded-lg bg-[var(--input-bg)] border border-[var(--input-border)] focus-ring-within">
               <Search
-                className="w-3.5 h-3.5 absolute left-3 top-1/2 -translate-y-1/2 pointer-events-none"
+                className="w-3.5 h-3.5 shrink-0"
                 style={{ color: 'var(--text-secondary)' }}
+                aria-hidden="true"
               />
-              <input
-                type="text"
-                value={cityQuery}
-                onChange={(e) => setCityQuery(e.target.value)}
-                placeholder="Search any city (e.g. Tokyo, London, Sydney)..."
-                className="apple-input pl-9 pr-3 py-2 text-xs"
-              />
+              <FormField label="Search city" hideLabel className="flex-1 min-w-0">
+                <input
+                  type="text"
+                  value={cityQuery}
+                  onChange={(e) => setCityQuery(e.target.value)}
+                  placeholder="Search any city (e.g. Tokyo, London, Sydney)..."
+                  className="w-full py-2 bg-transparent text-xs text-[var(--text-primary)]"
+                />
+              </FormField>
             </div>
 
             {isSearching && (
@@ -346,7 +363,7 @@ export const ResponsiveSettingsPanel: React.FC = () => {
             className="text-[11px] font-semibold uppercase tracking-wider flex items-center gap-1"
             style={{ color: 'var(--text-secondary)' }}
           >
-            <Sun className="w-3 h-3" /> Sky Phase
+            <Sun className="w-3 h-3" aria-hidden="true" /> Sky Phase
           </span>
           {config.skyOverride === 'auto' && (
             <span className="text-[11px]" style={{ color: 'var(--text-secondary)' }}>
@@ -354,13 +371,14 @@ export const ResponsiveSettingsPanel: React.FC = () => {
             </span>
           )}
         </div>
-        <div className="grid grid-cols-3 gap-1.5">
+        <div className="grid grid-cols-3 gap-1.5" role="group" aria-label="Sky phase override">
           {SKY_OPTIONS.map((opt) => {
             const active = config.skyOverride === opt.value;
             return (
               <button
                 key={opt.value}
                 type="button"
+                aria-pressed={active}
                 onClick={() => updateConfig({ skyOverride: opt.value })}
                 className="px-2.5 py-1.5 rounded-xl text-[11px] font-medium border cursor-pointer transition-all"
                 style={
@@ -368,7 +386,7 @@ export const ResponsiveSettingsPanel: React.FC = () => {
                     ? {
                         backgroundColor: 'var(--accent)',
                         borderColor: 'var(--accent)',
-                        color: '#ffffff',
+                        color: 'var(--accent-fg)',
                       }
                     : {
                         backgroundColor: 'var(--bg-hover)',
@@ -390,7 +408,7 @@ export const ResponsiveSettingsPanel: React.FC = () => {
           className="text-[11px] font-semibold uppercase tracking-wider flex items-center gap-1 pt-1"
           style={{ color: 'var(--text-secondary)' }}
         >
-          <Sparkles className="w-3 h-3" /> Surface & Effects
+          <Sparkles className="w-3 h-3" aria-hidden="true" /> Surface & Effects
         </div>
 
         {(

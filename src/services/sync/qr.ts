@@ -311,6 +311,12 @@ export function generateQrSvg(text: string, options: QRCodeOptions = {}): string
   const totalDim = dim + padding * 2;
   const color = options.color || '#ffffff';
   const bg = options.background || '#0b0f17';
+  const rawLabel = (options as { label?: string }).label || 'QR Code';
+  const label = rawLabel
+    .replace(/&/g, '&amp;')
+    .replace(/</g, '&lt;')
+    .replace(/>/g, '&gt;')
+    .replace(/"/g, '&quot;');
 
   let pathData = '';
   for (let r = 0; r < dim; r++) {
@@ -324,7 +330,8 @@ export function generateQrSvg(text: string, options: QRCodeOptions = {}): string
   }
 
   return `
-    <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 ${totalDim} ${totalDim}" width="100%" height="100%" shape-rendering="crispEdges">
+    <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 ${totalDim} ${totalDim}" width="100%" height="100%" shape-rendering="crispEdges" role="img" aria-label="${label}">
+      <title>${label}</title>
       <rect width="${totalDim}" height="${totalDim}" fill="${bg}" rx="6" />
       <path d="${pathData.trim()}" fill="${color}" />
     </svg>

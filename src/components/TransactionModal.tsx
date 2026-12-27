@@ -35,6 +35,13 @@ import {
   parseKeepSnippet
 } from '../utils/transactionSheet';
 import { getLocalDateString } from '../utils/timezone';
+import { ModalDialog } from './ui/ModalDialog';
+import { IconButton } from './ui/IconButton';
+import { ToggleSwitch } from './ui/ToggleSwitch';
+import { StatusBanner } from './ui/StatusBanner';
+import { FormField } from './ui/FormField';
+import { SelectField } from './ui/SelectField';
+import { ColorDot } from './ui/ColorSwatchPicker';
 
 interface TransactionModalProps {
   isOpen: boolean;
@@ -423,142 +430,142 @@ export const TransactionModal: React.FC<TransactionModalProps> = ({
     : 'text-sky-400';
 
   return (
-    <div 
-      className="fixed inset-0 z-50 flex items-end sm:items-center justify-center bg-black/75 backdrop-blur-md overflow-hidden animate-in fade-in duration-200"
-      onClick={onClose}
+    <ModalDialog
+      isOpen={isOpen}
+      onClose={onClose}
+      title={initialTransaction ? 'Edit Transaction' : 'Add Transaction'}
+      titleId="transaction-modal-title"
+      variant="sheet"
+      maxWidthClass="max-w-lg"
+      panelClassName="max-h-[94vh] sm:max-h-[92vh]"
+      initialFocusRef={amountInputRef}
+      rawChildren
     >
-      <div 
-        className="w-full max-w-lg max-h-[94vh] sm:max-h-[92vh] flex flex-col rounded-t-[28px] sm:rounded-2xl relative overflow-hidden shadow-2xl bg-[var(--modal-bg)] border-t sm:border border-[var(--border-light)] animate-in slide-in-from-bottom duration-300"
-        onClick={(e) => e.stopPropagation()}
-      >
-        {/* Mobile drag handle */}
-        <div 
-          className="w-12 h-1.5 rounded-full bg-white/20 mx-auto mt-2.5 mb-1 sm:hidden cursor-pointer active:bg-white/40"
-          onClick={onClose}
-          aria-label="Close sheet"
-        />
+      {/* Mobile drag handle */}
+      <button
+        type="button"
+        onClick={onClose}
+        aria-label="Close sheet"
+        className="w-12 h-2 rounded-full bg-white/25 mx-auto mt-2.5 mb-1 sm:hidden cursor-pointer active:bg-white/40 shrink-0 border-0"
+      />
 
-        {/* 1. Slide-Up Sheet Top Navigation Header & Sheet Header */}
-        <div className="px-5 pt-2 pb-3 border-b border-[var(--border-light)] shrink-0 space-y-2">
-          {/* Top navigation row: Back arrow + Profile avatar */}
-          <div className="flex items-center justify-between">
-            <button
-              type="button"
-              onClick={onClose}
-              className="flex items-center gap-1.5 text-xs font-semibold text-[var(--text-secondary)] hover:text-[var(--text-primary)] transition-colors cursor-pointer"
+      {/* 1. Slide-Up Sheet Top Navigation Header & Sheet Header */}
+      <div className="px-5 pt-2 pb-3 border-b border-[var(--border-light)] shrink-0 space-y-2">
+        {/* Top navigation row: Back arrow + Profile avatar */}
+        <div className="flex items-center justify-between gap-2">
+          <button
+            type="button"
+            onClick={onClose}
+            className="flex items-center gap-1.5 text-xs font-semibold text-[var(--text-secondary)] hover:text-[var(--text-primary)] transition-colors cursor-pointer"
+          >
+            <ArrowLeft className="w-4 h-4" aria-hidden="true" />
+            <span>
+              {initialTransaction
+                ? 'Edit Transaction'
+                : type === 'expense'
+                ? 'Add Expense'
+                : type === 'income'
+                ? 'Add Income'
+                : 'Add Transfer'}
+            </span>
+          </button>
+          <div className="flex items-center gap-2">
+            <div
+              className="w-7 h-7 rounded-full bg-gradient-to-br from-indigo-500 via-purple-500 to-pink-500 flex items-center justify-center text-[10px] font-bold text-white shadow-xs ring-1 ring-white/20"
+              aria-hidden="true"
             >
-              <ArrowLeft className="w-4 h-4" />
-              <span>
-                {initialTransaction 
-                  ? 'Edit Transaction' 
-                  : type === 'expense' 
-                  ? 'Add Expense' 
-                  : type === 'income' 
-                  ? 'Add Income' 
-                  : 'Add Transfer'}
-              </span>
-            </button>
-            <div className="flex items-center gap-2">
-              <div 
-                className="w-7 h-7 rounded-full bg-gradient-to-br from-indigo-500 via-purple-500 to-pink-500 flex items-center justify-center text-[10px] font-bold text-white shadow-xs ring-1 ring-white/20"
-                title="Profile"
-              >
-                AC
-              </div>
+              AC
             </div>
-          </div>
-
-          {/* Sheet title row: ⊕ Add Transaction + ✕ close button */}
-          <div className="flex items-center justify-between">
-            <div className="flex items-center gap-2">
-              <span className="text-base font-bold text-[var(--text-primary)] flex items-center gap-1.5">
-                <span className="text-[var(--accent)] font-mono text-lg">{initialTransaction ? '✏️' : '⊕'}</span>
-                {initialTransaction ? 'Edit Transaction' : 'Add Transaction'}
-              </span>
-            </div>
-            <button 
-              type="button"
-              onClick={onClose}
-              className="p-1.5 rounded-full hover:bg-[var(--bg-hover)] text-[var(--text-secondary)] hover:text-[var(--text-primary)] transition-colors cursor-pointer"
-              aria-label="Close"
-            >
-              <X className="w-5 h-5" />
-            </button>
-          </div>
-
-          {/* 3-way pill segmented control */}
-          <div className="grid grid-cols-3 gap-1.5 p-1 rounded-2xl bg-[var(--bg-secondary)] border border-[var(--border-light)]">
-            <button
-              type="button"
-              onClick={() => setType('expense')}
-              className={`py-2 text-xs font-bold rounded-xl flex items-center justify-center gap-1.5 transition-all cursor-pointer ${
-                type === 'expense'
-                  ? 'bg-red-600 text-white shadow-md'
-                  : 'text-[var(--text-secondary)] hover:text-[var(--text-primary)] hover:bg-[var(--bg-hover)]/40'
-              }`}
-            >
-              <TrendingDown className="w-3.5 h-3.5" /> ↗ Expense
-            </button>
-            <button
-              type="button"
-              onClick={() => setType('income')}
-              className={`py-2 text-xs font-bold rounded-xl flex items-center justify-center gap-1.5 transition-all cursor-pointer ${
-                type === 'income'
-                  ? 'bg-emerald-600 text-white shadow-md'
-                  : 'text-[var(--text-secondary)] hover:text-[var(--text-primary)] hover:bg-[var(--bg-hover)]/40'
-              }`}
-            >
-              <TrendingUp className="w-3.5 h-3.5" /> ↙ Income
-            </button>
-            <button
-              type="button"
-              onClick={() => setType('transfer')}
-              className={`py-2 text-xs font-bold rounded-xl flex items-center justify-center gap-1.5 transition-all cursor-pointer ${
-                type === 'transfer'
-                  ? 'bg-sky-500 text-white shadow-md'
-                  : 'text-[var(--text-secondary)] hover:text-[var(--text-primary)] hover:bg-[var(--bg-hover)]/40'
-              }`}
-            >
-              <ArrowRightLeft className="w-3.5 h-3.5" /> ⇄ Transfer
-            </button>
           </div>
         </div>
 
-        {/* Scrollable Form Body */}
-        <form onSubmit={handleSubmit} className="flex flex-col flex-1 min-h-0 overflow-hidden">
-          <div className="overflow-y-auto px-5 py-3 space-y-4 flex-1">
-            
-            {/* Parsed feedback notice */}
-            {keepParsedNotice && (
-              <div className="p-2.5 rounded-xl bg-emerald-500/15 border border-emerald-500/30 text-emerald-300 text-xs font-medium flex items-center justify-between animate-in fade-in">
-                <span>{keepParsedNotice}</span>
-                <button 
-                  type="button" 
-                  onClick={() => setKeepParsedNotice(null)}
-                  className="text-emerald-400 hover:text-white p-0.5"
-                >
-                  <X className="w-3.5 h-3.5" />
-                </button>
-              </div>
-            )}
+        {/* Sheet title row */}
+        <div className="flex items-center justify-between gap-2">
+          <h2
+            id="transaction-modal-title"
+            className="text-base font-bold text-[var(--text-primary)] flex items-center gap-1.5"
+          >
+            <span className="text-[var(--accent-text,var(--accent))] font-mono text-lg" aria-hidden="true">{initialTransaction ? '✏️' : '⊕'}</span>
+            {initialTransaction ? 'Edit Transaction' : 'Add Transaction'}
+          </h2>
+          <IconButton
+            ariaLabel="Close transaction modal"
+            onClick={onClose}
+            className="p-1.5 rounded-full hover:bg-[var(--bg-hover)] text-[var(--text-secondary)] hover:text-[var(--text-primary)] transition-colors cursor-pointer"
+            icon={<X className="w-5 h-5" />}
+          />
+        </div>
 
-            {/* 2. Hero Amount Input & Quick Increment Chips */}
-            <div className="py-2 flex flex-col items-center justify-center text-center">
-              <div className={`flex items-baseline justify-center gap-1 font-mono tracking-tight font-extrabold text-4xl sm:text-5xl ${amountColorClass}`}>
-                <span className="opacity-70 text-3xl sm:text-4xl">$</span>
-                <input
-                  ref={amountInputRef}
-                  type="number"
-                  step="0.01"
-                  required
-                  autoFocus
-                  value={amount}
-                  onChange={(e) => handleAmountChange(e.target.value)}
-                  placeholder="0.00"
-                  className="bg-transparent text-center outline-none font-bold tracking-tight w-44 sm:w-56 placeholder-neutral-600 focus:placeholder-transparent"
-                  aria-label="Transaction Amount"
-                />
-              </div>
+        {/* 3-way pill segmented control (wraps cleanly at 200% text resize) */}
+        <div className="flex flex-wrap gap-1.5 p-1 rounded-2xl bg-[var(--bg-secondary)] border border-[var(--border-light)]" role="group" aria-label="Transaction type">
+          <button
+            type="button"
+            aria-pressed={type === 'expense'}
+            onClick={() => setType('expense')}
+            className={`flex-1 min-w-[5.5rem] py-2 px-2 text-xs font-bold rounded-xl flex items-center justify-center gap-1.5 transition-all cursor-pointer ${
+              type === 'expense'
+                ? 'bg-red-600 text-white shadow-md'
+                : 'text-[var(--text-secondary)] hover:text-[var(--text-primary)] hover:bg-[var(--bg-hover)]/40'
+            }`}
+          >
+            <TrendingDown className="w-3.5 h-3.5 shrink-0" aria-hidden="true" /> <span>Expense</span>
+          </button>
+          <button
+            type="button"
+            aria-pressed={type === 'income'}
+            onClick={() => setType('income')}
+            className={`flex-1 min-w-[5.5rem] py-2 px-2 text-xs font-bold rounded-xl flex items-center justify-center gap-1.5 transition-all cursor-pointer ${
+              type === 'income'
+                ? 'bg-emerald-700 text-white shadow-md'
+                : 'text-[var(--text-secondary)] hover:text-[var(--text-primary)] hover:bg-[var(--bg-hover)]/40'
+            }`}
+          >
+            <TrendingUp className="w-3.5 h-3.5 shrink-0" aria-hidden="true" /> <span>Income</span>
+          </button>
+          <button
+            type="button"
+            aria-pressed={type === 'transfer'}
+            onClick={() => setType('transfer')}
+            className={`flex-1 min-w-[5.5rem] py-2 px-2 text-xs font-bold rounded-xl flex items-center justify-center gap-1.5 transition-all cursor-pointer ${
+              type === 'transfer'
+                ? 'bg-[var(--accent)] text-[var(--accent-fg)] shadow-md'
+                : 'text-[var(--text-secondary)] hover:text-[var(--text-primary)] hover:bg-[var(--bg-hover)]/40'
+            }`}
+          >
+            <ArrowRightLeft className="w-3.5 h-3.5 shrink-0" aria-hidden="true" /> <span>Transfer</span>
+          </button>
+        </div>
+      </div>
+
+      {/* Scrollable Form Body */}
+      <form onSubmit={handleSubmit} className="flex flex-col flex-1 min-h-0 overflow-hidden">
+        <div className="overflow-y-auto px-5 py-3 space-y-4 flex-1 min-h-0 overscroll-contain">
+
+          {/* Parsed feedback notice */}
+          {keepParsedNotice && (
+            <StatusBanner
+              variant="success"
+              message={keepParsedNotice}
+              onDismiss={() => setKeepParsedNotice(null)}
+            />
+          )}
+
+          {/* 2. Hero Amount Input & Quick Increment Chips */}
+          <div className="py-2 flex flex-col items-center justify-center text-center">
+            <div className={`flex items-baseline justify-center gap-1 font-mono tracking-tight font-extrabold text-4xl sm:text-5xl w-full ${amountColorClass}`}>
+              <span className="opacity-70 text-3xl sm:text-4xl" aria-hidden="true">$</span>
+              <input
+                ref={amountInputRef}
+                type="number"
+                step="0.01"
+                required
+                value={amount}
+                onChange={(e) => handleAmountChange(e.target.value)}
+                placeholder="0.00"
+                className="bg-transparent text-center font-bold tracking-tight w-full max-w-[14rem] min-w-0 placeholder-neutral-500 rounded-xl"
+                aria-label="Transaction Amount"
+              />
+            </div>
 
               {/* Quick-add increment pill row underneath */}
               <div className="flex items-center justify-center gap-1.5 sm:gap-2 mt-3 flex-wrap">
@@ -603,45 +610,48 @@ export const TransactionModal: React.FC<TransactionModalProps> = ({
 
             {/* 3. Description & Notes with Inline Keep Quick-Parse Button */}
             <div className="p-3 rounded-2xl bg-[var(--bg-secondary)] border border-[var(--border-light)] space-y-2">
-              <div className="flex items-center justify-between">
-                <label className="text-[11px] font-bold uppercase tracking-wider text-[var(--text-secondary)]">
-                  Description & Notes
+              <div className="flex items-center justify-between gap-2 flex-wrap">
+                <label htmlFor="tx-description-input" className="text-[11px] font-bold uppercase tracking-wider text-[var(--text-secondary)]">
+                  Description &amp; Notes
                 </label>
                 <button
                   type="button"
                   onClick={handleQuickKeepParse}
-                  className="px-2.5 py-1 rounded-lg bg-amber-500/15 border border-amber-500/30 text-amber-400 hover:bg-amber-500/25 transition-all text-xs font-semibold flex items-center gap-1 shadow-xs cursor-pointer active:scale-95"
+                  className="px-2.5 py-1 rounded-lg bg-[var(--status-warning-bg)] border border-[var(--status-warning-border)] text-[var(--status-warning-text)] transition-all text-xs font-semibold flex items-center gap-1 shadow-xs cursor-pointer active:scale-95"
                   title="Parse Google Keep format directly into form fields"
                 >
-                  <Sparkles className="w-3.5 h-3.5 text-amber-400" />
-                  <span>🪄 Keep</span>
+                  <Sparkles className="w-3.5 h-3.5" aria-hidden="true" />
+                  <span><span aria-hidden="true">🪄 </span>Keep</span>
                 </button>
               </div>
 
               <input
+                id="tx-description-input"
                 type="text"
                 required
                 value={description}
                 onChange={(e) => handleDescriptionChange(e.target.value)}
                 placeholder="OVHC (Bupa Insurance)"
-                className="w-full bg-[var(--input-bg)] border border-[var(--input-border)] rounded-xl px-3 py-2 text-sm text-[var(--text-primary)] placeholder-[var(--text-tertiary)] focus:border-[var(--accent)] outline-none"
+                className="w-full bg-[var(--input-bg)] border border-[var(--input-border)] rounded-xl px-3 py-2 text-sm text-[var(--text-primary)] placeholder-[var(--text-tertiary)]"
               />
 
-              <input
-                type="text"
-                value={notes}
-                onChange={(e) => setNotes(e.target.value)}
-                placeholder="Additional notes (optional)"
-                className="w-full bg-[var(--input-bg)] border border-[var(--input-border)] rounded-xl px-3 py-1.5 text-xs text-[var(--text-secondary)] placeholder-[var(--text-tertiary)] focus:border-[var(--accent)] outline-none"
-              />
+              <FormField label="Additional notes (optional)" hideLabel>
+                <input
+                  type="text"
+                  value={notes}
+                  onChange={(e) => setNotes(e.target.value)}
+                  placeholder="Additional notes (optional)"
+                  className="w-full bg-[var(--input-bg)] border border-[var(--input-border)] rounded-xl px-3 py-1.5 text-xs text-[var(--text-secondary)] placeholder-[var(--text-tertiary)]"
+                />
+              </FormField>
 
               {/* Template shortcuts & dynamic notice */}
               <div className="flex items-center justify-between pt-1 flex-wrap gap-1">
-                <div className="flex items-center gap-1.5">
+                <div className="flex items-center gap-1.5 flex-wrap">
                   <button
                     type="button"
                     onClick={() => applyPresetTemplate('weekly_salary')}
-                    className="text-[10px] px-2 py-0.5 rounded-md bg-emerald-500/15 text-emerald-400 border border-emerald-500/30 hover:bg-emerald-500/25 transition-colors font-medium"
+                    className="text-[10px] px-2 py-0.5 rounded-md bg-[var(--status-income-bg)] text-[var(--status-income-text)] border border-[var(--status-income-border)] transition-colors font-medium cursor-pointer"
                     title="Fill template: paid {amount}$ weekly salary to bank account"
                   >
                     + Weekly Salary
@@ -649,7 +659,7 @@ export const TransactionModal: React.FC<TransactionModalProps> = ({
                   <button
                     type="button"
                     onClick={() => applyPresetTemplate('on_demand_expense')}
-                    className="text-[10px] px-2 py-0.5 rounded-md bg-purple-500/15 text-purple-400 border border-purple-500/30 hover:bg-purple-500/25 transition-colors font-medium"
+                    className="text-[10px] px-2 py-0.5 rounded-md bg-[var(--status-accent-bg)] text-[var(--status-accent-text)] border border-[var(--status-accent-border)] transition-colors font-medium cursor-pointer"
                     title="Fill template: flexible payment as needed"
                   >
                     + Flexible Template
@@ -658,33 +668,35 @@ export const TransactionModal: React.FC<TransactionModalProps> = ({
               </div>
 
               {(descriptionTemplate || hasEmbeddedAmountTemplate(description)) && (
-                <p className="text-[11px] text-emerald-400 flex items-center gap-1 pt-1">
-                  <span>✦ Dynamic amount template active: typing Amount automatically updates Description.</span>
-                </p>
+                <StatusBanner
+                  variant="success"
+                  message="Dynamic amount template active: typing Amount automatically updates Description."
+                />
               )}
 
               {/* Inline Keep Drawer / Fallback Modal */}
               {isKeepDrawerOpen && (
-                <div className="p-3 mt-2 rounded-xl bg-[var(--bg-primary)] border border-amber-500/40 space-y-2 animate-in fade-in">
+                <div className="p-3 mt-2 rounded-xl bg-[var(--bg-primary)] border border-[var(--status-warning-border)] space-y-2 animate-fade-in">
                   <div className="flex items-center justify-between">
-                    <span className="text-xs font-semibold text-amber-300 flex items-center gap-1">
-                      <Sparkles className="w-3.5 h-3.5" /> Paste Google Keep Raw Text
+                    <span className="text-xs font-semibold text-[var(--status-warning-text)] flex items-center gap-1">
+                      <Sparkles className="w-3.5 h-3.5" aria-hidden="true" /> Paste Google Keep Raw Text
                     </span>
-                    <button
-                      type="button"
+                    <IconButton
+                      ariaLabel="Close Google Keep drawer"
                       onClick={() => setIsKeepDrawerOpen(false)}
-                      className="text-neutral-400 hover:text-white"
-                    >
-                      <X className="w-4 h-4" />
-                    </button>
+                      className="p-0.5 rounded text-[var(--text-secondary)] hover:text-[var(--text-primary)] cursor-pointer"
+                      icon={<X className="w-4 h-4" />}
+                    />
                   </div>
-                  <textarea
-                    rows={2}
-                    value={keepSnippetInput}
-                    onChange={(e) => setKeepSnippetInput(e.target.value)}
-                    placeholder="e.g. 42.50$ - from bank - Health Insurance&#10;or Transferred 500$ from forex to bank(+5$ fee)"
-                    className="w-full bg-[var(--input-bg)] border border-[var(--input-border)] rounded-lg p-2 text-xs text-[var(--text-primary)] placeholder-neutral-500 outline-none focus:border-amber-400"
-                  />
+                  <FormField label="Google Keep raw text snippet" hideLabel>
+                    <textarea
+                      rows={2}
+                      value={keepSnippetInput}
+                      onChange={(e) => setKeepSnippetInput(e.target.value)}
+                      placeholder="e.g. 42.50$ - from bank - Health Insurance&#10;or Transferred 500$ from forex to bank(+5$ fee)"
+                      className="w-full bg-[var(--input-bg)] border border-[var(--input-border)] rounded-lg p-2 text-xs text-[var(--text-primary)] placeholder-[var(--text-tertiary)]"
+                    />
+                  </FormField>
                   <div className="flex items-center justify-between gap-2">
                     <div className="flex items-center gap-1">
                       <button
@@ -756,13 +768,10 @@ export const TransactionModal: React.FC<TransactionModalProps> = ({
                         </div>
                       )}
                       <div className="flex items-center gap-2 mb-1.5">
-                        <span className="text-xl">{modeEmoji}</span>
-                        <span 
-                          className="w-2 h-2 rounded-full inline-block"
-                          style={{ backgroundColor: m.color }}
-                        />
+                        <span className="text-xl" aria-hidden="true">{modeEmoji}</span>
+                        <ColorDot color={m.color} className="w-2 h-2" />
                       </div>
-                      <div className="text-xs font-bold text-[var(--text-primary)] truncate max-w-[110px]">
+                      <div className="text-xs font-bold text-[var(--text-primary)] break-words leading-snug">
                         {m.name}
                       </div>
                       <div className={`text-[11px] font-mono mt-0.5 ${bal < 0 ? 'text-rose-400 font-semibold' : 'text-[var(--text-secondary)]'}`}>
@@ -817,10 +826,7 @@ export const TransactionModal: React.FC<TransactionModalProps> = ({
                     })}
                   </div>
 
-                  <div>
-                    <label className="block text-xs font-medium text-[var(--text-secondary)] mb-1">
-                      Transfer Fee / Charge ($) (Optional)
-                    </label>
+                  <FormField label="Transfer Fee / Charge ($) (Optional)">
                     <input
                       type="number"
                       step="0.01"
@@ -829,7 +835,7 @@ export const TransactionModal: React.FC<TransactionModalProps> = ({
                       placeholder="e.g. 5.00"
                       className="apple-input text-xs"
                     />
-                  </div>
+                  </FormField>
                 </div>
               )}
             </div>
@@ -862,8 +868,8 @@ export const TransactionModal: React.FC<TransactionModalProps> = ({
                   </div>
                 </div>
 
-                {/* 2×4 touch icon grid */}
-                <div className="grid grid-cols-4 gap-2">
+                {/* Auto-fitting touch icon grid (reflows cleanly at 200% text resize) */}
+                <div className="grid grid-cols-[repeat(auto-fit,minmax(5.25rem,1fr))] gap-2">
                   {PRIMARY_STITCH_CATEGORIES.map((catDef) => {
                     const isActive = isStitchCategoryActive(catDef.name);
 
@@ -871,15 +877,16 @@ export const TransactionModal: React.FC<TransactionModalProps> = ({
                       <button
                         key={catDef.id}
                         type="button"
+                        aria-pressed={isActive}
                         onClick={() => handleSelectStitchCategory(catDef.name)}
                         className={`flex flex-col items-center justify-center p-2.5 rounded-2xl border text-center transition-all cursor-pointer ${
                           isActive
-                            ? 'border-[var(--accent)] bg-[var(--accent-bg)] text-[var(--accent)] shadow-md ring-1 ring-[var(--accent)]/30 font-bold scale-[1.02]'
+                            ? 'border-[var(--accent)] bg-[var(--accent-bg)] text-[var(--accent-text,var(--accent))] shadow-md ring-1 ring-[var(--accent)]/30 font-bold'
                             : 'border-[var(--border-light)] bg-[var(--bg-secondary)] text-[var(--text-secondary)] hover:border-[var(--text-secondary)]/30 hover:text-[var(--text-primary)]'
                         }`}
                       >
-                        <span className="text-2xl mb-1">{catDef.icon}</span>
-                        <span className="text-[11px] font-medium leading-tight truncate max-w-full">
+                        <span className="text-2xl mb-1" aria-hidden="true">{catDef.icon}</span>
+                        <span className="text-[11px] font-medium leading-tight break-words max-w-full">
                           {catDef.name}
                         </span>
                       </button>
@@ -933,10 +940,7 @@ export const TransactionModal: React.FC<TransactionModalProps> = ({
                     </div>
 
                     {category === 'Other' && (
-                      <div className="pt-2">
-                        <label className="block text-[11px] font-medium text-[var(--text-secondary)] mb-1">
-                          Enter Custom Category Name:
-                        </label>
+                      <FormField label="Enter Custom Category Name:" className="pt-2" labelClassName="block text-[11px] font-medium text-[var(--text-secondary)] mb-1">
                         <input
                           type="text"
                           value={customCategory}
@@ -944,7 +948,7 @@ export const TransactionModal: React.FC<TransactionModalProps> = ({
                           placeholder="e.g. Subscriptions, Gaming"
                           className="apple-input text-xs"
                         />
-                      </div>
+                      </FormField>
                     )}
                   </div>
                 )}
@@ -1038,35 +1042,30 @@ export const TransactionModal: React.FC<TransactionModalProps> = ({
                   />
                 </div>
 
-                {/* Right Card: RECURRING with iOS-style green toggle switch */}
+                {/* Right Card: RECURRING with accessible ToggleSwitch */}
                 <div className="p-3 rounded-2xl bg-[var(--bg-secondary)] border border-[var(--border-light)] flex flex-col justify-between">
-                  <div className="flex items-center justify-between mb-1">
-                    <span 
-                      onClick={() => setIsRecurrencePickerOpen(!isRecurrencePickerOpen)}
-                      className="text-[11px] font-bold uppercase tracking-wider text-[var(--text-secondary)] flex items-center gap-1 cursor-pointer hover:text-[var(--text-primary)]"
-                    >
-                      <Repeat className="w-3.5 h-3.5 text-purple-400" /> Recurring
-                    </span>
-                    {/* iOS-style green toggle switch */}
+                  <div className="flex items-center justify-between gap-2 mb-1">
                     <button
                       type="button"
-                      role="switch"
-                      aria-checked={recurrence !== 'none'}
-                      onClick={handleToggleRecurringSwitch}
-                      className={`relative inline-flex h-5 w-9 shrink-0 cursor-pointer rounded-full border-2 border-transparent transition-colors duration-200 ease-in-out focus:outline-none ${
-                        recurrence !== 'none' ? 'bg-emerald-500' : 'bg-neutral-700/60'
-                      }`}
+                      aria-expanded={recurrence !== 'none' || isRecurrencePickerOpen}
+                      onClick={() => setIsRecurrencePickerOpen(!isRecurrencePickerOpen)}
+                      className="text-[11px] font-bold uppercase tracking-wider text-[var(--text-secondary)] flex items-center gap-1 cursor-pointer hover:text-[var(--text-primary)] text-left"
                     >
-                      <span
-                        className={`pointer-events-none inline-block h-4 w-4 transform rounded-full bg-white shadow ring-0 transition duration-200 ease-in-out ${
-                          recurrence !== 'none' ? 'translate-x-4' : 'translate-x-0'
-                        }`}
-                      />
+                      <Repeat className="w-3.5 h-3.5 text-[var(--status-accent-text)] shrink-0" aria-hidden="true" /> Recurring
                     </button>
+                    <ToggleSwitch
+                      checked={recurrence !== 'none'}
+                      onChange={handleToggleRecurringSwitch}
+                      label="Recurring transaction"
+                      checkedClassName="bg-[var(--success)]"
+                      uncheckedClassName="bg-[var(--border)]"
+                    />
                   </div>
-                  <div 
+                  <button
+                    type="button"
+                    aria-expanded={recurrence !== 'none' || isRecurrencePickerOpen}
                     onClick={() => setIsRecurrencePickerOpen(!isRecurrencePickerOpen)}
-                    className="text-xs font-bold text-[var(--text-primary)] flex items-center justify-between cursor-pointer"
+                    className="text-xs font-bold text-[var(--text-primary)] flex items-center justify-between cursor-pointer w-full text-left"
                   >
                     <span>
                       {recurrence === 'none' ? 'Off' :
@@ -1076,25 +1075,24 @@ export const TransactionModal: React.FC<TransactionModalProps> = ({
                        recurrence === 'monthly' ? 'Monthly' :
                        recurrence === 'yearly' ? 'Yearly' : 'As Needed'}
                     </span>
-                    {recurrence !== 'none' && <span className="text-[10px] text-purple-400 font-mono">⌄</span>}
-                  </div>
+                    {recurrence !== 'none' && <span className="text-[10px] text-[var(--status-accent-text)] font-mono" aria-hidden="true">⌄</span>}
+                  </button>
                 </div>
               </div>
 
               {/* Recurrence Sub-Options Drawer */}
               {(recurrence !== 'none' || isRecurrencePickerOpen) && (
-                <div className="p-3.5 rounded-2xl bg-[var(--bg-secondary)] border border-purple-500/30 space-y-3 animate-in fade-in">
+                <div className="p-3.5 rounded-2xl bg-[var(--bg-secondary)] border border-[var(--status-accent-border)] space-y-3 animate-fade-in">
                   <div className="flex items-center justify-between">
-                    <span className="text-xs font-semibold text-purple-300">
+                    <span className="text-xs font-semibold text-[var(--status-accent-text)]">
                       Recurrence Frequency Rule
                     </span>
-                    <button
-                      type="button"
+                    <IconButton
+                      ariaLabel="Collapse recurrence frequency options"
                       onClick={() => setIsRecurrencePickerOpen(false)}
-                      className="text-neutral-400 hover:text-white"
-                    >
-                      <ChevronDown className="w-4 h-4" />
-                    </button>
+                      className="p-1 rounded text-[var(--text-secondary)] hover:text-[var(--text-primary)] cursor-pointer"
+                      icon={<ChevronDown className="w-4 h-4" />}
+                    />
                   </div>
 
                   <div className="grid grid-cols-3 gap-1.5">
@@ -1152,10 +1150,9 @@ export const TransactionModal: React.FC<TransactionModalProps> = ({
                   {/* Day of month selection for monthly */}
                   {recurrence === 'monthly' && (
                     <div className="space-y-1 pt-1">
-                      <div className="text-[11px] font-medium text-[var(--text-secondary)]">
-                        Day of month: <strong className="text-purple-300">{getOrdinalSuffix(recurrenceDayOfMonth)}</strong>
-                      </div>
-                      <select
+                      <SelectField
+                        label={`Day of month (${getOrdinalSuffix(recurrenceDayOfMonth)})`}
+                        labelClassName="block text-[11px] font-medium text-[var(--text-secondary)] mb-1"
                         value={recurrenceDayOfMonth}
                         onChange={(e) => setRecurrenceDayOfMonth(parseInt(e.target.value))}
                         className="apple-input text-xs"
@@ -1165,7 +1162,7 @@ export const TransactionModal: React.FC<TransactionModalProps> = ({
                             {getOrdinalSuffix(dayNum)} day of every month
                           </option>
                         ))}
-                      </select>
+                      </SelectField>
                     </div>
                   )}
 
@@ -1191,17 +1188,16 @@ export const TransactionModal: React.FC<TransactionModalProps> = ({
           <div className="p-4 px-5 border-t border-[var(--border-light)] bg-[var(--bg-secondary)]/90 backdrop-blur-md shrink-0">
             <button
               type="submit"
-              className="w-full py-3.5 px-4 rounded-2xl bg-sky-500 hover:bg-sky-400 text-white font-bold text-sm tracking-wide shadow-lg shadow-sky-500/25 active:scale-[0.99] transition-all flex items-center justify-center gap-2 cursor-pointer"
+              className="w-full py-3.5 px-4 rounded-2xl bg-[var(--accent)] hover:bg-[var(--accent-hover)] text-[var(--accent-fg)] font-bold text-sm tracking-wide shadow-lg active:scale-[0.99] transition-all flex items-center justify-center gap-2 cursor-pointer"
             >
-              <Save className="w-4 h-4" />
+              <Save className="w-4 h-4" aria-hidden="true" />
               <span>{initialTransaction ? 'Update Transaction' : 'Save Transaction'}</span>
             </button>
             <p className="text-[11px] text-center text-[var(--text-tertiary)] mt-2 font-medium">
-              Synced to LocalStorage & Keep Notes Companion
+              Synced to LocalStorage &amp; Keep Notes Companion
             </p>
           </div>
         </form>
-      </div>
-    </div>
+    </ModalDialog>
   );
 };
