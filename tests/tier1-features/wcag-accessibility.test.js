@@ -8,6 +8,7 @@ import {
   getResponsiveSurfaceTokens,
   loadResponsiveUiConfig,
   prefersReducedMotion,
+  saveResponsiveUiConfig,
 } from '../../src/responsive-ui/atmosphereService.ts';
 import { generateQrSvg } from '../../src/services/sync/qr.ts';
 
@@ -273,5 +274,43 @@ describe('Tier 1: WCAG 2.2 Accessibility & Contrast Regression Suite', () => {
       assert.equal(src.includes('animate-ping'), false, `${file} must not contain decorative animate-ping`);
       assert.equal(src.includes('animate-pulse'), false, `${file} must not contain decorative animate-pulse`);
     }
+  });
+
+  it('auto-derives accessible --accent-fg and guards unreadable --tag-text for legacy custom accents', async () => {
+    const { setThemeMode, CUSTOM_THEME_KEY, applyCustomThemeProperties } = await getThemeModule();
+    localStorage.setItem(
+      CUSTOM_THEME_KEY,
+      JSON.stringify({
+        '--accent': '#000000',
+        '--accent-hover': '#000000',
+        '--tag-text': '#000000',
+      })
+    );
+
+    setThemeMode('dark');
+    assert.equal(document.documentElement.style.getPropertyValue('--accent-fg'), '#ffffff');
+    const darkCardBg = document.documentElement.style.getPropertyValue('--card-bg');
+    const darkTagText = document.documentElement.style.getPropertyValue('--tag-text');
+    assert.ok(
+      contrastRatio(darkTagText, darkCardBg) >= 4.5,
+      `dark --tag-text (${darkTagText}) on --card-bg (${darkCardBg}) must stay >= 4.5`
+    );
+
+    saveResponsiveUiConfig({
+      ...DEFAULT_RESPONSIVE_UI_CONFIG,
+      skyOverride: 'night',
+    });
+    setThemeMode('responsive-ui');
+    assert.equal(document.documentElement.style.getPropertyValue('--accent-fg'), '#ffffff');
+    const ruiCardBg = document.documentElement.style.getPropertyValue('--card-bg');
+    const ruiTagText = document.documentElement.style.getPropertyValue('--tag-text');
+    assert.ok(
+      contrastRatio(ruiTagText, ruiCardBg) >= 4.5,
+      `responsive-ui dark --tag-text (${ruiTagText}) on --card-bg (${ruiCardBg}) must stay >= 4.5`
+    );
+
+    applyCustomThemeProperties({ '--accent': '#38bdf8' });
+    assert.equal(document.documentElement.style.getPropertyValue('--accent-fg'), '#09090b');
+    assert.ok(contrastRatio('#09090b', '#38bdf8') >= 4.5);
   });
 });

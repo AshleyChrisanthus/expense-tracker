@@ -472,9 +472,48 @@ export function getActivePreset(): ThemePreset {
 export function applyCustomThemeProperties(colorsObj?: Partial<ThemeTokens> | Record<string, string | undefined> | null): void {
   if (!colorsObj) return;
   const root = document.documentElement;
+  const cardBg = (colorsObj as Record<string, string | undefined>)['--card-bg'] || root.style.getPropertyValue('--card-bg').trim();
+  const bgPrimary = (colorsObj as Record<string, string | undefined>)['--bg-primary'] || root.style.getPropertyValue('--bg-primary').trim();
+  const cardBgRgb = hexToRgb(cardBg);
+  const bgPrimaryRgb = hexToRgb(bgPrimary);
+
   Object.entries(colorsObj).forEach(([prop, val]) => {
-    if (val) root.style.setProperty(prop, val);
+    if (!val) return;
+
+    if ((prop === '--accent-text' || prop === '--tag-text') && cardBgRgb) {
+      const fgRgb = hexToRgb(val);
+      if (fgRgb && getContrastRatioFromLum(getRelativeLuminance(fgRgb), getRelativeLuminance(cardBgRgb)) < 4.5) {
+        return;
+      }
+    }
+
+    if (prop === '--focus-ring' && bgPrimaryRgb) {
+      const ringRgb = hexToRgb(val);
+      if (ringRgb && getContrastRatioFromLum(getRelativeLuminance(ringRgb), getRelativeLuminance(bgPrimaryRgb)) < 3.0) {
+        return;
+      }
+    }
+
+    root.style.setProperty(prop, val);
   });
+
+  const customAccent = (colorsObj as Record<string, string | undefined>)['--accent'];
+  const customAccentRgb = hexToRgb(customAccent);
+  if (customAccent && customAccentRgb) {
+    const providedFg = (colorsObj as Record<string, string | undefined>)['--accent-fg'];
+    const providedFgRgb = hexToRgb(providedFg);
+    const hasAccessibleFg =
+      providedFg &&
+      providedFgRgb &&
+      getContrastRatioFromLum(
+        getRelativeLuminance(providedFgRgb),
+        getRelativeLuminance(customAccentRgb)
+      ) >= 4.5;
+
+    if (!hasAccessibleFg) {
+      root.style.setProperty('--accent-fg', getAccessibleAccentForeground(customAccent));
+    }
+  }
 }
 
 export function applyResponsiveUiPalette(polarity: ResolvedThemePolarity): void {
