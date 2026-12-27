@@ -29,6 +29,9 @@ import {
   computeAccountDistribution, 
   extractRecentInternalTransfers 
 } from '../../utils/analytics';
+import { FormField } from '../ui/FormField';
+import { AnalyticsLegendButton } from '../ui/AnalyticsLegendButton';
+import { ColorDot } from '../ui/ColorSwatchPicker';
 
 interface MobileAnalyticsViewProps {
   transactions: Transaction[];
@@ -201,17 +204,18 @@ export const MobileAnalyticsView: React.FC<MobileAnalyticsViewProps> = ({
         </div>
 
         {/* Horizontally scrollable period filter pills */}
-        <div className="flex items-center gap-2 overflow-x-auto no-scrollbar py-1 text-xs font-semibold">
+        <div className="flex items-center gap-2 overflow-x-auto no-scrollbar py-1 text-xs font-semibold" role="group" aria-label="Analytics period">
           {/* Pill 1: This Month */}
           <button
             type="button"
+            aria-pressed={timeframe === 'this_month'}
             onClick={() => {
               setTimeframe('this_month');
               setShowCustomRangeInputs(false);
             }}
             className={`px-3.5 py-1.5 rounded-full whitespace-nowrap transition-all cursor-pointer flex items-center gap-1.5 ${
               timeframe === 'this_month'
-                ? 'bg-[var(--accent)] text-white shadow-md shadow-[var(--accent)]/30 border border-transparent font-bold'
+                ? 'bg-[var(--accent)] text-[var(--accent-fg)] shadow-md border border-transparent font-bold'
                 : 'bg-[var(--bg-secondary)] text-[var(--text-secondary)] border border-[var(--border-light)] hover:text-[var(--text-primary)]'
             }`}
           >
@@ -221,13 +225,14 @@ export const MobileAnalyticsView: React.FC<MobileAnalyticsViewProps> = ({
           {/* Pill 2: Last Month */}
           <button
             type="button"
+            aria-pressed={timeframe === 'last_month'}
             onClick={() => {
               setTimeframe('last_month');
               setShowCustomRangeInputs(false);
             }}
             className={`px-3.5 py-1.5 rounded-full whitespace-nowrap transition-all cursor-pointer ${
               timeframe === 'last_month'
-                ? 'bg-[var(--accent)] text-white shadow-md shadow-[var(--accent)]/30 border border-transparent font-bold'
+                ? 'bg-[var(--accent)] text-[var(--accent-fg)] shadow-md border border-transparent font-bold'
                 : 'bg-[var(--bg-secondary)] text-[var(--text-secondary)] border border-[var(--border-light)] hover:text-[var(--text-primary)]'
             }`}
           >
@@ -237,30 +242,33 @@ export const MobileAnalyticsView: React.FC<MobileAnalyticsViewProps> = ({
           {/* Pill 3: Custom Range */}
           <button
             type="button"
+            aria-pressed={timeframe === 'custom'}
+            aria-expanded={timeframe === 'custom' && showCustomRangeInputs}
             onClick={() => {
               setTimeframe('custom');
               setShowCustomRangeInputs(prev => !prev);
             }}
             className={`px-3.5 py-1.5 rounded-full whitespace-nowrap transition-all cursor-pointer flex items-center gap-1 ${
               timeframe === 'custom'
-                ? 'bg-[var(--accent)] text-white shadow-md shadow-[var(--accent)]/30 border border-transparent font-bold'
+                ? 'bg-[var(--accent)] text-[var(--accent-fg)] shadow-md border border-transparent font-bold'
                 : 'bg-[var(--bg-secondary)] text-[var(--text-secondary)] border border-[var(--border-light)] hover:text-[var(--text-primary)]'
             }`}
           >
-            <Calendar className="w-3.5 h-3.5" />
+            <Calendar className="w-3.5 h-3.5" aria-hidden="true" />
             <span>Custom Range</span>
           </button>
 
           {/* Pill 4: All Time */}
           <button
             type="button"
+            aria-pressed={timeframe === 'all'}
             onClick={() => {
               setTimeframe('all');
               setShowCustomRangeInputs(false);
             }}
             className={`px-3.5 py-1.5 rounded-full whitespace-nowrap transition-all cursor-pointer ${
               timeframe === 'all'
-                ? 'bg-[var(--accent)] text-white shadow-md shadow-[var(--accent)]/30 border border-transparent font-bold'
+                ? 'bg-[var(--accent)] text-[var(--accent-fg)] shadow-md border border-transparent font-bold'
                 : 'bg-[var(--bg-secondary)] text-[var(--text-secondary)] border border-[var(--border-light)] hover:text-[var(--text-primary)]'
             }`}
           >
@@ -270,29 +278,23 @@ export const MobileAnalyticsView: React.FC<MobileAnalyticsViewProps> = ({
 
         {/* Expandable Custom Range Date Inputs */}
         {timeframe === 'custom' && showCustomRangeInputs && (
-          <div className="p-3 rounded-2xl glass-panel border border-[var(--border-light)] grid grid-cols-2 gap-2 text-xs animate-in fade-in duration-150">
-            <div>
-              <label className="block text-[10px] font-semibold text-[var(--text-secondary)] uppercase mb-1">
-                From Date
-              </label>
+          <div className="p-3 rounded-2xl glass-panel border border-[var(--border-light)] grid grid-cols-[repeat(auto-fit,minmax(8.5rem,1fr))] gap-2 text-xs animate-fade-in">
+            <FormField label="From Date" labelClassName="block text-[10px] font-semibold text-[var(--text-secondary)] uppercase mb-1">
               <input
                 type="date"
                 value={customRange.startDate}
                 onChange={e => setCustomRange(prev => ({ ...prev, startDate: e.target.value }))}
-                className="w-full px-2.5 py-1.5 rounded-xl bg-[var(--input-bg)] border border-[var(--input-border)] text-[var(--text-primary)] font-mono text-xs focus:outline-none focus:border-[var(--accent)]"
+                className="w-full px-2.5 py-1.5 rounded-xl bg-[var(--input-bg)] border border-[var(--input-border)] text-[var(--text-primary)] font-mono text-xs"
               />
-            </div>
-            <div>
-              <label className="block text-[10px] font-semibold text-[var(--text-secondary)] uppercase mb-1">
-                To Date
-              </label>
+            </FormField>
+            <FormField label="To Date" labelClassName="block text-[10px] font-semibold text-[var(--text-secondary)] uppercase mb-1">
               <input
                 type="date"
                 value={customRange.endDate}
                 onChange={e => setCustomRange(prev => ({ ...prev, endDate: e.target.value }))}
-                className="w-full px-2.5 py-1.5 rounded-xl bg-[var(--input-bg)] border border-[var(--input-border)] text-[var(--text-primary)] font-mono text-xs focus:outline-none focus:border-[var(--accent)]"
+                className="w-full px-2.5 py-1.5 rounded-xl bg-[var(--input-bg)] border border-[var(--input-border)] text-[var(--text-primary)] font-mono text-xs"
               />
-            </div>
+            </FormField>
           </div>
         )}
       </section>
@@ -307,9 +309,9 @@ export const MobileAnalyticsView: React.FC<MobileAnalyticsViewProps> = ({
             <div className="w-8 h-8 rounded-xl bg-indigo-500/15 text-indigo-400 flex items-center justify-center font-bold">
               <Scale className="w-4 h-4" />
             </div>
-            <h3 className="text-sm sm:text-base font-bold text-[var(--text-primary)]">
+            <h2 className="text-sm sm:text-base font-bold text-[var(--text-primary)]">
               Cash Flow Equilibrium
-            </h3>
+            </h2>
           </div>
 
           {/* Month-over-Month delta badge */}
@@ -324,8 +326,8 @@ export const MobileAnalyticsView: React.FC<MobileAnalyticsViewProps> = ({
           </div>
         </div>
 
-        {/* 2-Column Comparison Boxes */}
-        <div className="grid grid-cols-2 gap-3">
+        {/* 2-Column Comparison Boxes (reflows cleanly at 200% text resize) */}
+        <div className="grid grid-cols-[repeat(auto-fit,minmax(8.5rem,1fr))] gap-3">
           {/* Total Inflow Box */}
           <div className="p-3.5 rounded-2xl bg-[var(--bg-primary)]/70 border border-[var(--status-income-border)] flex flex-col justify-between min-w-0">
             <div className="flex items-center gap-1 text-[11px] font-bold text-[var(--text-secondary)] uppercase tracking-wider mb-1">
@@ -417,9 +419,9 @@ export const MobileAnalyticsView: React.FC<MobileAnalyticsViewProps> = ({
         {/* Header */}
         <div className="flex items-center justify-between">
           <div>
-            <h3 className="text-base font-bold text-[var(--text-primary)]">
+            <h2 className="text-base font-bold text-[var(--text-primary)]">
               Category Breakdown
-            </h3>
+            </h2>
             <p className="text-xs text-[var(--text-secondary)]">
               High frequency & recurring buckets
             </p>
@@ -447,6 +449,8 @@ export const MobileAnalyticsView: React.FC<MobileAnalyticsViewProps> = ({
               height={donutSize}
               viewBox={`0 0 ${donutSize} ${donutSize}`}
               className="overflow-visible transform -rotate-90"
+              aria-hidden="true"
+              focusable="false"
             >
               {/* Background ring */}
               <circle
@@ -535,49 +539,48 @@ export const MobileAnalyticsView: React.FC<MobileAnalyticsViewProps> = ({
             categoryData.categories.map((cat) => {
               const isSelected = selectedCategoryId === cat.id;
               return (
-                <div
+                <AnalyticsLegendButton
                   key={cat.id}
+                  isSelected={isSelected}
+                  onHighlight={(active) => setSelectedCategoryId(active ? cat.id : null)}
                   onClick={() => {
                     setSelectedCategoryId(prev => prev === cat.id ? null : cat.id);
                     if (onSelectCategory) {
                       onSelectCategory(cat.name);
                     }
                   }}
-                  className={`p-3 rounded-2xl transition-all cursor-pointer border ${
-                    isSelected
-                      ? 'bg-[var(--bg-tertiary)] border-[var(--accent)] shadow-md'
-                      : 'bg-[var(--bg-primary)]/70 border-[var(--border-light)] hover:border-[var(--text-secondary)]/40'
-                  }`}
+                  className="p-3 rounded-2xl"
                 >
-                  <div className="flex items-center justify-between gap-3">
+                  <div className="flex items-center justify-between gap-3 flex-wrap">
                     {/* Left: Tinted Squircle Icon + Title & Subtitle */}
                     <div className="flex items-center gap-3 min-w-0">
-                      <div 
+                      <div
                         className="w-10 h-10 rounded-2xl flex items-center justify-center shrink-0 text-lg border shadow-xs"
-                        style={{ 
-                          backgroundColor: `${cat.color}20`, 
-                          borderColor: `${cat.color}40` 
+                        style={{
+                          backgroundColor: `${cat.color}20`,
+                          borderColor: `${cat.color}40`
                         }}
+                        aria-hidden="true"
                       >
                         <span>{cat.emoji}</span>
                       </div>
 
                       <div className="min-w-0">
-                        <div className="text-xs sm:text-sm font-semibold text-[var(--text-primary)] truncate">
+                        <div className="text-xs sm:text-sm font-semibold text-[var(--text-primary)] break-words">
                           {cat.name}
                         </div>
-                        <div className="text-[11px] text-[var(--text-secondary)] truncate">
+                        <div className="text-[11px] text-[var(--text-secondary)] break-words">
                           {cat.subtitle}
                         </div>
                       </div>
                     </div>
 
                     {/* Right: Amount & Percentage */}
-                    <div className="text-right shrink-0">
+                    <div className="text-right shrink-0 ml-auto">
                       <div className="text-xs sm:text-sm font-mono font-bold text-[var(--text-primary)]">
                         ${formatMoney(cat.amount)}
                       </div>
-                      <div 
+                      <div
                         className="text-xs font-mono font-bold"
                         style={{ color: cat.color }}
                       >
@@ -587,16 +590,16 @@ export const MobileAnalyticsView: React.FC<MobileAnalyticsViewProps> = ({
                   </div>
 
                   {/* Proportional bottom progress bar */}
-                  <div className="w-full h-1.5 rounded-full bg-[var(--bg-tertiary)] overflow-hidden mt-2.5">
-                    <div 
+                  <div className="w-full h-1.5 rounded-full bg-[var(--bg-tertiary)] overflow-hidden mt-2.5" aria-hidden="true">
+                    <div
                       className="h-full rounded-full transition-all duration-300"
-                      style={{ 
+                      style={{
                         width: `${Math.min(cat.percent, 100)}%`,
-                        backgroundColor: cat.color 
+                        backgroundColor: cat.color
                       }}
                     />
                   </div>
-                </div>
+                </AnalyticsLegendButton>
               );
             })
           )}
@@ -613,9 +616,9 @@ export const MobileAnalyticsView: React.FC<MobileAnalyticsViewProps> = ({
             <div className="w-8 h-8 rounded-xl bg-purple-500/15 text-purple-400 flex items-center justify-center font-bold">
               <Landmark className="w-4 h-4" />
             </div>
-            <h3 className="text-base font-bold text-[var(--text-primary)]">
+            <h2 className="text-base font-bold text-[var(--text-primary)]">
               Account Distribution
-            </h3>
+            </h2>
           </div>
 
           <span className="px-2.5 py-0.5 rounded-full bg-[var(--accent-bg)] border border-[var(--accent)]/30 text-xs font-semibold text-[var(--accent)]">
@@ -640,20 +643,18 @@ export const MobileAnalyticsView: React.FC<MobileAnalyticsViewProps> = ({
           </div>
 
           {/* Legend */}
-          <div className="flex flex-wrap items-center gap-x-3 gap-y-1.5 text-xs font-medium text-[var(--text-secondary)]">
+          <div className="flex flex-wrap items-center gap-x-2 gap-y-1.5 text-xs font-medium text-[var(--text-secondary)]">
             {accountDistribution.accounts.map((acc) => (
-              <div 
-                key={acc.id} 
+              <button
+                key={acc.id}
+                type="button"
                 onClick={() => onSelectMode && onSelectMode(acc.id)}
-                className="flex items-center gap-1.5 cursor-pointer hover:text-[var(--text-primary)] transition-colors"
+                className="flex items-center gap-1.5 px-2 py-1 rounded-lg border border-transparent hover:border-[var(--border-light)] hover:bg-[var(--bg-hover)] cursor-pointer hover:text-[var(--text-primary)] transition-colors"
               >
-                <span 
-                  className="w-2 h-2 rounded-full shrink-0" 
-                  style={{ backgroundColor: acc.color }} 
-                />
+                <ColorDot color={acc.color} className="w-2 h-2" />
                 <span className="text-[var(--text-primary)]">{acc.name}</span>
                 <span className="font-mono text-[10px]">({acc.percent.toFixed(1)}%)</span>
-              </div>
+              </button>
             ))}
           </div>
         </div>
@@ -726,9 +727,9 @@ export const MobileAnalyticsView: React.FC<MobileAnalyticsViewProps> = ({
               <Database className="w-4 h-4" />
             </div>
             <div>
-              <h3 className="text-sm font-bold text-[var(--text-primary)]">
-                Data Vault & Sync
-              </h3>
+              <h2 className="text-sm font-bold text-[var(--text-primary)]">
+                Data Vault &amp; Sync
+              </h2>
               <p className="text-[11px] text-[var(--text-secondary)]">
                 Local IndexedDB • Zero Server Leak
               </p>

@@ -17,6 +17,8 @@ import {
 import { Transaction, PaymentMode, Banner } from '../types/expense';
 import type { SyncStatus } from '../services/sync/types';
 import { MobileAnalyticsView } from './mobile/MobileAnalyticsView';
+import { AnalyticsLegendButton } from './ui/AnalyticsLegendButton';
+import { ColorDot } from './ui/ColorSwatchPicker';
 
 interface VisualAnalyticsProps {
   transactions: Transaction[];
@@ -156,11 +158,13 @@ const InteractiveDonut: React.FC<{
   return (
     <div className="flex flex-col items-center">
       <div className="relative" style={{ width: size, height: size }}>
-        <svg 
-          width={size} 
-          height={size} 
+        <svg
+          width={size}
+          height={size}
           viewBox={`0 0 ${size} ${size}`}
           className="overflow-visible"
+          aria-hidden="true"
+          focusable="false"
         >
           {totalValue <= 0 ? (
             <circle
@@ -578,42 +582,50 @@ export const VisualAnalytics: React.FC<VisualAnalyticsProps> = ({
         {/* Action Controls & Scope */}
         <div className="flex items-center gap-2 flex-wrap">
           {/* Scope Selector */}
-          <div className="flex items-center bg-[var(--bg-tertiary)] p-0.5 rounded-xl border border-[var(--border-light)] text-xs">
+          <div className="flex items-center flex-wrap bg-[var(--bg-tertiary)] p-0.5 rounded-xl border border-[var(--border-light)] text-xs" role="group" aria-label="Analytics timeframe">
             <button
+              type="button"
+              aria-pressed={timeScope === 'all'}
               onClick={() => setTimeScope('all')}
-              className={`px-2.5 py-1 rounded-lg font-medium transition-all ${
+              className={`px-2.5 py-1 rounded-lg font-medium transition-all cursor-pointer ${
                 timeScope === 'all'
-                  ? 'bg-[var(--accent)] text-white shadow-xs'
+                  ? 'bg-[var(--accent)] text-[var(--accent-fg)] shadow-xs font-semibold'
                   : 'text-[var(--text-secondary)] hover:text-[var(--text-primary)]'
               }`}
             >
               All Time
             </button>
             <button
+              type="button"
+              aria-pressed={timeScope === 'year'}
               onClick={() => setTimeScope('year')}
-              className={`px-2.5 py-1 rounded-lg font-medium transition-all ${
+              className={`px-2.5 py-1 rounded-lg font-medium transition-all cursor-pointer ${
                 timeScope === 'year'
-                  ? 'bg-[var(--accent)] text-white shadow-xs'
+                  ? 'bg-[var(--accent)] text-[var(--accent-fg)] shadow-xs font-semibold'
                   : 'text-[var(--text-secondary)] hover:text-[var(--text-primary)]'
               }`}
             >
               This Year
             </button>
             <button
+              type="button"
+              aria-pressed={timeScope === '6months'}
               onClick={() => setTimeScope('6months')}
-              className={`px-2.5 py-1 rounded-lg font-medium transition-all ${
+              className={`px-2.5 py-1 rounded-lg font-medium transition-all cursor-pointer ${
                 timeScope === '6months'
-                  ? 'bg-[var(--accent)] text-white shadow-xs'
+                  ? 'bg-[var(--accent)] text-[var(--accent-fg)] shadow-xs font-semibold'
                   : 'text-[var(--text-secondary)] hover:text-[var(--text-primary)]'
               }`}
             >
               6 Months
             </button>
             <button
+              type="button"
+              aria-pressed={timeScope === 'feed'}
               onClick={() => setTimeScope('feed')}
-              className={`px-2.5 py-1 rounded-lg font-medium transition-all ${
+              className={`px-2.5 py-1 rounded-lg font-medium transition-all cursor-pointer ${
                 timeScope === 'feed'
-                  ? 'bg-[var(--accent)] text-white shadow-xs'
+                  ? 'bg-[var(--accent)] text-[var(--accent-fg)] shadow-xs font-semibold'
                   : 'text-[var(--text-secondary)] hover:text-[var(--text-primary)]'
               }`}
               title="Apply active filters from search, category, mode, or banner filters"
@@ -624,90 +636,109 @@ export const VisualAnalytics: React.FC<VisualAnalyticsProps> = ({
 
           {/* Close / Hide Button */}
           <button
+            type="button"
             onClick={onClose}
             className="apple-btn apple-btn-secondary text-xs py-1.5 px-3 flex items-center gap-1.5 text-[var(--text-secondary)] hover:text-[var(--text-primary)]"
             title="Hide visual analytics section"
           >
-            <X className="w-3.5 h-3.5" />
+            <X className="w-3.5 h-3.5" aria-hidden="true" />
             <span>Hide Charts</span>
           </button>
         </div>
       </div>
 
       {/* Analytics Tabs */}
-      <div className="flex items-center gap-2 overflow-x-auto pb-1 scrollbar-none border-b border-[var(--border-light)]/60 text-xs">
+      <div role="tablist" aria-label="Analytics views" className="flex items-center gap-2 overflow-x-auto pb-1 scrollbar-none border-b border-[var(--border-light)]/60 text-xs">
         <button
+          type="button"
+          role="tab"
+          aria-selected={activeTab === 'overview'}
           onClick={() => setActiveTab('overview')}
-          className={`px-3 py-1.5 rounded-xl font-semibold flex items-center gap-1.5 transition-all shrink-0 ${
+          className={`px-3 py-1.5 rounded-xl font-semibold flex items-center gap-1.5 transition-all shrink-0 cursor-pointer ${
             activeTab === 'overview'
-              ? 'bg-[var(--accent)] text-white shadow-sm'
+              ? 'bg-[var(--accent)] text-[var(--accent-fg)] shadow-sm'
               : 'text-[var(--text-secondary)] hover:bg-[var(--bg-tertiary)]'
           }`}
         >
-          <Layers className="w-3.5 h-3.5" />
+          <Layers className="w-3.5 h-3.5" aria-hidden="true" />
           <span>Overview (All Visualizations)</span>
         </button>
 
         <button
+          type="button"
+          role="tab"
+          aria-selected={activeTab === 'stitch'}
           onClick={() => setActiveTab('stitch')}
-          className={`px-3 py-1.5 rounded-xl font-semibold flex items-center gap-1.5 transition-all shrink-0 ${
+          className={`px-3 py-1.5 rounded-xl font-semibold flex items-center gap-1.5 transition-all shrink-0 cursor-pointer ${
             activeTab === 'stitch'
-              ? 'bg-[var(--accent)] text-white shadow-sm'
+              ? 'bg-[var(--accent)] text-[var(--accent-fg)] shadow-sm'
               : 'text-[var(--text-secondary)] hover:bg-[var(--bg-tertiary)]'
           }`}
         >
-          <Sparkles className="w-3.5 h-3.5 text-amber-400" />
+          <Sparkles className="w-3.5 h-3.5" aria-hidden="true" />
           <span>Stitch Mobile View</span>
         </button>
 
         <button
+          type="button"
+          role="tab"
+          aria-selected={activeTab === 'categories'}
           onClick={() => setActiveTab('categories')}
-          className={`px-3 py-1.5 rounded-xl font-semibold flex items-center gap-1.5 transition-all shrink-0 ${
+          className={`px-3 py-1.5 rounded-xl font-semibold flex items-center gap-1.5 transition-all shrink-0 cursor-pointer ${
             activeTab === 'categories'
-              ? 'bg-[var(--accent)] text-white shadow-sm'
+              ? 'bg-[var(--accent)] text-[var(--accent-fg)] shadow-sm'
               : 'text-[var(--text-secondary)] hover:bg-[var(--bg-tertiary)]'
           }`}
         >
-          <Tag className="w-3.5 h-3.5 text-purple-400" />
+          <Tag className="w-3.5 h-3.5" aria-hidden="true" />
           <span>Categories Breakdown</span>
           <span className="opacity-75 font-mono text-[11px]">({categoryData.items.length})</span>
         </button>
 
         <button
+          type="button"
+          role="tab"
+          aria-selected={activeTab === 'modes'}
           onClick={() => setActiveTab('modes')}
-          className={`px-3 py-1.5 rounded-xl font-semibold flex items-center gap-1.5 transition-all shrink-0 ${
+          className={`px-3 py-1.5 rounded-xl font-semibold flex items-center gap-1.5 transition-all shrink-0 cursor-pointer ${
             activeTab === 'modes'
-              ? 'bg-[var(--accent)] text-white shadow-sm'
+              ? 'bg-[var(--accent)] text-[var(--accent-fg)] shadow-sm'
               : 'text-[var(--text-secondary)] hover:bg-[var(--bg-tertiary)]'
           }`}
         >
-          <CreditCard className="w-3.5 h-3.5 text-blue-400" />
-          <span>Accounts & Payment Modes</span>
+          <CreditCard className="w-3.5 h-3.5" aria-hidden="true" />
+          <span>Accounts &amp; Payment Modes</span>
           <span className="opacity-75 font-mono text-[11px]">({modeData.items.length})</span>
         </button>
 
         <button
+          type="button"
+          role="tab"
+          aria-selected={activeTab === 'banners'}
           onClick={() => setActiveTab('banners')}
-          className={`px-3 py-1.5 rounded-xl font-semibold flex items-center gap-1.5 transition-all shrink-0 ${
+          className={`px-3 py-1.5 rounded-xl font-semibold flex items-center gap-1.5 transition-all shrink-0 cursor-pointer ${
             activeTab === 'banners'
-              ? 'bg-[var(--accent)] text-white shadow-sm'
+              ? 'bg-[var(--accent)] text-[var(--accent-fg)] shadow-sm'
               : 'text-[var(--text-secondary)] hover:bg-[var(--bg-tertiary)]'
           }`}
         >
-          <Bookmark className="w-3.5 h-3.5 text-amber-400" />
+          <Bookmark className="w-3.5 h-3.5" aria-hidden="true" />
           <span>Custom Banners Breakdown</span>
           <span className="opacity-75 font-mono text-[11px]">({bannerData.items.length})</span>
         </button>
 
         <button
+          type="button"
+          role="tab"
+          aria-selected={activeTab === 'trends'}
           onClick={() => setActiveTab('trends')}
-          className={`px-3 py-1.5 rounded-xl font-semibold flex items-center gap-1.5 transition-all shrink-0 ${
+          className={`px-3 py-1.5 rounded-xl font-semibold flex items-center gap-1.5 transition-all shrink-0 cursor-pointer ${
             activeTab === 'trends'
-              ? 'bg-[var(--accent)] text-white shadow-sm'
+              ? 'bg-[var(--accent)] text-[var(--accent-fg)] shadow-sm'
               : 'text-[var(--text-secondary)] hover:bg-[var(--bg-tertiary)]'
           }`}
         >
-          <Calendar className="w-3.5 h-3.5 text-emerald-400" />
+          <Calendar className="w-3.5 h-3.5" aria-hidden="true" />
           <span>Monthly Trends</span>
           <span className="opacity-75 font-mono text-[11px]">({monthlyTrendsData.months.length} mos)</span>
         </button>
@@ -810,9 +841,11 @@ export const VisualAnalytics: React.FC<VisualAnalyticsProps> = ({
             ) : (
               <div className="w-full overflow-x-auto scrollbar-none">
                 <div className="min-w-[500px]">
-                  <svg 
-                    viewBox={`0 0 600 200`} 
+                  <svg
+                    viewBox={`0 0 600 200`}
                     className="w-full h-52 overflow-visible select-none"
+                    aria-hidden="true"
+                    focusable="false"
                   >
                     {/* Y-axis Gridlines */}
                     {[0, 0.25, 0.5, 0.75, 1].map((pct, idx) => {
@@ -951,39 +984,74 @@ export const VisualAnalytics: React.FC<VisualAnalyticsProps> = ({
                     })}
                   </svg>
 
-                  {/* Interactive Floating Hover Popover */}
-                  {hoveredBarIndex !== null && monthlyTrendsData.months[hoveredBarIndex] && (
-                    <div className="mt-2 p-2.5 rounded-xl bg-[var(--bg-tertiary)] border border-[var(--border-light)] shadow-lg flex items-center justify-between gap-4 text-xs animate-fade-in">
-                      <div className="flex items-center gap-2">
-                        <Calendar className="w-3.5 h-3.5 text-[var(--accent)]" />
-                        <span className="font-bold text-[var(--text-primary)]">
-                          {monthlyTrendsData.months[hoveredBarIndex].fullLabel}
-                        </span>
-                        <span className="text-[10px] text-[var(--text-secondary)]">
-                          ({monthlyTrendsData.months[hoveredBarIndex].count} transactions)
-                        </span>
-                      </div>
-                      <div className="flex items-center gap-4 font-mono">
-                        <span className="text-rose-400 font-semibold">
-                          Expenses: -${monthlyTrendsData.months[hoveredBarIndex].expense.toFixed(2)}
-                        </span>
-                        <span className="text-emerald-400 font-semibold">
-                          Income: +${monthlyTrendsData.months[hoveredBarIndex].income.toFixed(2)}
-                        </span>
-                        <span className={`font-semibold ${
-                          monthlyTrendsData.months[hoveredBarIndex].net >= 0 ? 'text-emerald-400' : 'text-rose-400'
-                        }`}>
-                          Net: {monthlyTrendsData.months[hoveredBarIndex].net >= 0 ? '+' : ''}${monthlyTrendsData.months[hoveredBarIndex].net.toFixed(2)}
-                        </span>
-                      </div>
-                      <button
-                        onClick={() => onSelectMonth(monthlyTrendsData.months[hoveredBarIndex].key)}
-                        className="apple-btn apple-btn-primary text-[10px] py-1 px-2 shrink-0"
-                      >
-                        Filter Feed
-                      </button>
+                  {/* Keyboard-operable inline month selector bar (replaces hover-only popover) */}
+                  <div className="mt-3 space-y-2.5">
+                    <div className="flex items-center gap-1.5 flex-wrap" role="group" aria-label="Select month to inspect">
+                      {monthlyTrendsData.months.map((m, idx) => {
+                        const isInspected = hoveredBarIndex === idx || (hoveredBarIndex === null && activeMonthFilter === m.key);
+                        return (
+                          <button
+                            key={m.key}
+                            type="button"
+                            aria-pressed={activeMonthFilter === m.key}
+                            onMouseEnter={() => setHoveredBarIndex(idx)}
+                            onMouseLeave={() => setHoveredBarIndex(null)}
+                            onFocus={() => setHoveredBarIndex(idx)}
+                            onClick={() => setHoveredBarIndex(idx)}
+                            className={`px-2 py-1 rounded-lg text-[11px] font-medium border transition-colors cursor-pointer ${
+                              isInspected
+                                ? 'bg-[var(--accent)] border-[var(--accent)] text-[var(--accent-fg)] font-semibold'
+                                : 'bg-[var(--bg-secondary)] border-[var(--border-light)] text-[var(--text-secondary)] hover:text-[var(--text-primary)]'
+                            }`}
+                          >
+                            {m.label}
+                          </button>
+                        );
+                      })}
                     </div>
-                  )}
+
+                    {(() => {
+                      const inspectedIdx =
+                        hoveredBarIndex !== null
+                          ? hoveredBarIndex
+                          : activeMonthFilter !== 'all'
+                          ? monthlyTrendsData.months.findIndex(m => m.key === activeMonthFilter)
+                          : monthlyTrendsData.months.length - 1;
+                      const m = monthlyTrendsData.months[inspectedIdx >= 0 ? inspectedIdx : monthlyTrendsData.months.length - 1];
+                      if (!m) return null;
+                      return (
+                        <div className="p-2.5 rounded-xl bg-[var(--bg-tertiary)] border border-[var(--border-light)] shadow-sm flex items-center justify-between gap-3 flex-wrap text-xs">
+                          <div className="flex items-center gap-2">
+                            <Calendar className="w-3.5 h-3.5 text-[var(--accent-text,var(--accent))]" aria-hidden="true" />
+                            <span className="font-bold text-[var(--text-primary)]">{m.fullLabel}</span>
+                            <span className="text-[10px] text-[var(--text-secondary)]">
+                              ({m.count} transactions)
+                            </span>
+                          </div>
+                          <div className="flex items-center gap-3 flex-wrap font-mono">
+                            <span className="text-[var(--status-expense-text)] font-semibold">
+                              Expenses: -${m.expense.toFixed(2)}
+                            </span>
+                            <span className="text-[var(--status-income-text)] font-semibold">
+                              Income: +${m.income.toFixed(2)}
+                            </span>
+                            <span className={`font-semibold ${
+                              m.net >= 0 ? 'text-[var(--status-income-text)]' : 'text-[var(--status-expense-text)]'
+                            }`}>
+                              Net: {m.net >= 0 ? '+' : ''}${m.net.toFixed(2)}
+                            </span>
+                          </div>
+                          <button
+                            type="button"
+                            onClick={() => onSelectMonth(activeMonthFilter === m.key ? 'all' : m.key)}
+                            className="apple-btn apple-btn-primary text-[11px] py-1 px-2.5 shrink-0"
+                          >
+                            {activeMonthFilter === m.key ? 'Clear Filter' : 'Filter Feed'}
+                          </button>
+                        </div>
+                      );
+                    })()}
+                  </div>
                 </div>
               </div>
             )}
@@ -1027,20 +1095,16 @@ export const VisualAnalytics: React.FC<VisualAnalyticsProps> = ({
                 {categoryData.items.map(item => {
                   const isHovered = hoveredCategory === item.id;
                   return (
-                    <div
+                    <AnalyticsLegendButton
                       key={item.id}
-                      className={`p-2 rounded-xl border transition-all cursor-pointer ${
-                        isHovered 
-                          ? 'bg-[var(--bg-tertiary)] border-[var(--accent)]' 
-                          : 'bg-[var(--bg-secondary)] border-[var(--border-light)] hover:border-[var(--text-secondary)]/40'
-                      }`}
-                      onMouseEnter={() => setHoveredCategory(item.id)}
-                      onMouseLeave={() => setHoveredCategory(null)}
+                      isHighlighted={isHovered}
+                      onHighlight={(active) => setHoveredCategory(active ? item.id : null)}
                       onClick={() => onSelectCategory(item.name)}
+                      className="p-2"
                     >
-                      <div className="flex items-center justify-between text-xs mb-1">
+                      <div className="flex items-center justify-between text-xs mb-1 gap-2">
                         <div className="flex items-center gap-2 min-w-0">
-                          <span className="w-2.5 h-2.5 rounded-full shrink-0" style={{ backgroundColor: item.color }} />
+                          <ColorDot color={item.color} className="w-2.5 h-2.5" />
                           <span className="font-medium text-[var(--text-primary)] truncate">{item.name}</span>
                           <span className="text-[10px] text-[var(--text-secondary)] shrink-0 font-mono">({item.count} tx)</span>
                         </div>
@@ -1051,16 +1115,16 @@ export const VisualAnalytics: React.FC<VisualAnalyticsProps> = ({
                       </div>
 
                       {/* Progress bar */}
-                      <div className="w-full h-1.5 rounded-full bg-[var(--bg-tertiary)] overflow-hidden">
-                        <div 
+                      <div className="w-full h-1.5 rounded-full bg-[var(--bg-tertiary)] overflow-hidden" aria-hidden="true">
+                        <div
                           className="h-full rounded-full transition-all duration-300"
-                          style={{ 
-                            width: `${Math.min(item.percent, 100)}%`, 
-                            backgroundColor: item.color 
+                          style={{
+                            width: `${Math.min(item.percent, 100)}%`,
+                            backgroundColor: item.color
                           }}
                         />
                       </div>
-                    </div>
+                    </AnalyticsLegendButton>
                   );
                 })}
               </div>
@@ -1099,22 +1163,19 @@ export const VisualAnalytics: React.FC<VisualAnalyticsProps> = ({
                 {modeData.items.map(item => {
                   const isHovered = hoveredMode === item.id;
                   return (
-                    <div
+                    <AnalyticsLegendButton
                       key={item.id}
-                      className={`p-2 rounded-xl border transition-all cursor-pointer ${
-                        isHovered 
-                          ? 'bg-[var(--bg-tertiary)] border-[var(--accent)]' 
-                          : 'bg-[var(--bg-secondary)] border-[var(--border-light)] hover:border-[var(--text-secondary)]/40'
-                      }`}
-                      onMouseEnter={() => setHoveredMode(item.id)}
-                      onMouseLeave={() => setHoveredMode(null)}
+                      isHighlighted={isHovered}
+                      onHighlight={(active) => setHoveredMode(active ? item.id : null)}
                       onClick={() => onSelectMode(item.id)}
+                      className="p-2"
                     >
-                      <div className="flex items-center justify-between text-xs mb-1">
+                      <div className="flex items-center justify-between text-xs mb-1 gap-2">
                         <div className="flex items-center gap-2 min-w-0">
-                          <span 
-                            className="p-1 rounded-md text-white shrink-0"
+                          <span
+                            className="fc-swatch p-1 rounded-md text-white shrink-0 border border-black/20"
                             style={{ backgroundColor: item.color }}
+                            aria-hidden="true"
                           >
                             {renderModeIcon(item.icon || 'credit-card', "w-3 h-3")}
                           </span>
@@ -1128,16 +1189,16 @@ export const VisualAnalytics: React.FC<VisualAnalyticsProps> = ({
                       </div>
 
                       {/* Progress bar */}
-                      <div className="w-full h-1.5 rounded-full bg-[var(--bg-tertiary)] overflow-hidden">
-                        <div 
+                      <div className="w-full h-1.5 rounded-full bg-[var(--bg-tertiary)] overflow-hidden" aria-hidden="true">
+                        <div
                           className="h-full rounded-full transition-all duration-300"
-                          style={{ 
-                            width: `${Math.min(item.percent, 100)}%`, 
-                            backgroundColor: item.color 
+                          style={{
+                            width: `${Math.min(item.percent, 100)}%`,
+                            backgroundColor: item.color
                           }}
                         />
                       </div>
-                    </div>
+                    </AnalyticsLegendButton>
                   );
                 })}
               </div>
@@ -1179,25 +1240,19 @@ export const VisualAnalytics: React.FC<VisualAnalyticsProps> = ({
                   const isHovered = hoveredBanner === item.id;
                   const isUntagged = item.id === 'untagged';
                   return (
-                    <div
+                    <AnalyticsLegendButton
                       key={item.id}
-                      className={`p-2 rounded-xl border transition-all cursor-pointer ${
-                        isHovered 
-                          ? 'bg-[var(--bg-tertiary)] border-[var(--accent)]' 
-                          : 'bg-[var(--bg-secondary)] border-[var(--border-light)] hover:border-[var(--text-secondary)]/40'
-                      }`}
-                      onMouseEnter={() => setHoveredBanner(item.id)}
-                      onMouseLeave={() => setHoveredBanner(null)}
+                      disabled={isUntagged}
+                      isHighlighted={isHovered}
+                      onHighlight={(active) => setHoveredBanner(active ? item.id : null)}
                       onClick={() => {
                         if (!isUntagged) onSelectBanner(item.id);
                       }}
+                      className="p-2"
                     >
-                      <div className="flex items-center justify-between text-xs mb-1">
+                      <div className="flex items-center justify-between text-xs mb-1 gap-2">
                         <div className="flex items-center gap-2 min-w-0">
-                          <span 
-                            className="w-2.5 h-2.5 rounded-full shrink-0" 
-                            style={{ backgroundColor: item.color }} 
-                          />
+                          <ColorDot color={item.color} className="w-2.5 h-2.5" />
                           <span className={`font-medium truncate ${isUntagged ? 'text-[var(--text-secondary)] italic' : 'text-[var(--text-primary)]'}`}>
                             {item.name}
                           </span>
@@ -1210,16 +1265,16 @@ export const VisualAnalytics: React.FC<VisualAnalyticsProps> = ({
                       </div>
 
                       {/* Progress bar */}
-                      <div className="w-full h-1.5 rounded-full bg-[var(--bg-tertiary)] overflow-hidden">
-                        <div 
+                      <div className="w-full h-1.5 rounded-full bg-[var(--bg-tertiary)] overflow-hidden" aria-hidden="true">
+                        <div
                           className="h-full rounded-full transition-all duration-300"
-                          style={{ 
-                            width: `${Math.min(item.percent, 100)}%`, 
-                            backgroundColor: item.color 
+                          style={{
+                            width: `${Math.min(item.percent, 100)}%`,
+                            backgroundColor: item.color
                           }}
                         />
                       </div>
-                    </div>
+                    </AnalyticsLegendButton>
                   );
                 })}
               </div>

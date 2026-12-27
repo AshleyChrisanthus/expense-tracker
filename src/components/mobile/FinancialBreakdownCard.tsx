@@ -45,23 +45,24 @@ export const FinancialBreakdownCard: React.FC<FinancialBreakdownCardProps> = ({
             <BarChart3 className="w-4 h-4" />
           </div>
           <div className="min-w-0">
-            <h3 className="text-sm font-bold text-[var(--text-primary)] truncate">
+            <h2 className="text-sm font-bold text-[var(--text-primary)] leading-snug break-words">
               Financial Breakdown
-            </h3>
-            <p className="text-[11px] text-[var(--text-secondary)] truncate">
-              Categories & monthly flow trends
+            </h2>
+            <p className="text-[11px] text-[var(--text-secondary)] break-words">
+              Categories &amp; monthly flow trends
             </p>
           </div>
         </div>
 
-        {/* Right: Insights ⌄ action */}
+        {/* Right: Insights action */}
         <button
           type="button"
+          aria-expanded={isExpanded}
           onClick={() => setIsExpanded((prev) => !prev)}
-          className="apple-btn apple-btn-secondary text-xs px-2.5 py-1.5 font-semibold text-[var(--accent)] hover:border-[var(--accent)] flex items-center gap-1 shrink-0"
+          className="apple-btn apple-btn-secondary text-xs px-2.5 py-1.5 font-semibold text-[var(--accent-text,var(--accent))] hover:border-[var(--accent)] flex items-center gap-1 shrink-0"
         >
           <span>Insights</span>
-          {isExpanded ? <ChevronUp className="w-3.5 h-3.5" /> : <ChevronDown className="w-3.5 h-3.5" />}
+          {isExpanded ? <ChevronUp className="w-3.5 h-3.5" aria-hidden="true" /> : <ChevronDown className="w-3.5 h-3.5" aria-hidden="true" />}
         </button>
       </div>
 

@@ -383,10 +383,11 @@ export const MobileRecurringView: React.FC<MobileRecurringViewProps> = ({
                         <button
                           type="button"
                           onClick={() => onEditRecurring(item)}
-                          className="p-1 rounded-lg text-[var(--text-secondary)] hover:text-[var(--text-primary)] hover:bg-[var(--bg-hover)] transition-colors"
+                          className="p-1 rounded-lg text-[var(--text-secondary)] hover:text-[var(--text-primary)] hover:bg-[var(--bg-hover)] transition-colors cursor-pointer"
                           title="Edit recurring template"
+                          aria-label={`Edit recurring template ${displayDescription}`}
                         >
-                          <Edit3 className="w-3.5 h-3.5" />
+                          <Edit3 className="w-3.5 h-3.5" aria-hidden="true" />
                         </button>
                       </div>
                     </div>
@@ -473,10 +474,11 @@ export const MobileRecurringView: React.FC<MobileRecurringViewProps> = ({
                         <button
                           type="button"
                           onClick={() => onEditRecurring(item)}
-                          className="p-1 rounded-lg text-[var(--text-secondary)] hover:text-[var(--text-primary)] hover:bg-[var(--bg-hover)] transition-colors"
+                          className="p-1 rounded-lg text-[var(--text-secondary)] hover:text-[var(--text-primary)] hover:bg-[var(--bg-hover)] transition-colors cursor-pointer"
                           title="Edit recurring income schedule"
+                          aria-label={`Edit recurring income ${displayDescription}`}
                         >
-                          <Edit3 className="w-3.5 h-3.5" />
+                          <Edit3 className="w-3.5 h-3.5" aria-hidden="true" />
                         </button>
                       </div>
                     </div>
@@ -575,10 +577,11 @@ export const MobileRecurringView: React.FC<MobileRecurringViewProps> = ({
                     <button
                       type="button"
                       onClick={() => onEditRecurring(item)}
-                      className="p-1 rounded-lg text-[var(--text-secondary)] hover:text-[var(--text-primary)] hover:bg-[var(--bg-hover)] transition-colors"
+                      className="p-1 rounded-lg text-[var(--text-secondary)] hover:text-[var(--text-primary)] hover:bg-[var(--bg-hover)] transition-colors cursor-pointer"
                       title="Edit recurring bill"
+                      aria-label={`Edit recurring bill ${displayDescription}`}
                     >
-                      <Edit3 className="w-3.5 h-3.5" />
+                      <Edit3 className="w-3.5 h-3.5" aria-hidden="true" />
                     </button>
                   </div>
                 </div>

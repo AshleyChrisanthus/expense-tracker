@@ -86,26 +86,26 @@ export const AccountsView: React.FC<AccountsViewProps> = ({
     <div className="space-y-5 pb-24 animate-in fade-in duration-200">
       {/* Header Summary */}
       <div className="apple-card p-4 bg-gradient-to-br from-[var(--bg-secondary)] to-indigo-950/20 border-indigo-500/20">
-        <div className="flex items-center justify-between mb-2">
-          <div className="flex items-center gap-2">
-            <div className="p-2 rounded-xl bg-[var(--accent-bg)] text-[var(--accent)]">
-              <Wallet className="w-5 h-5" />
+        <div className="flex items-center justify-between gap-2 flex-wrap mb-2">
+          <div className="flex items-center gap-2 min-w-0">
+            <div className="p-2 rounded-xl bg-[var(--accent-bg)] text-[var(--accent-text,var(--accent))] shrink-0">
+              <Wallet className="w-5 h-5" aria-hidden="true" />
             </div>
-            <div>
-              <h2 className="text-base font-bold text-[var(--text-primary)]">
-                Accounts & Payment Modes
+            <div className="min-w-0">
+              <h2 className="text-base font-bold text-[var(--text-primary)] leading-snug break-words">
+                Accounts &amp; Payment Modes
               </h2>
               <p className="text-xs text-[var(--text-secondary)]">
-                {paymentModes.length} configured wallets & banks
+                {paymentModes.length} configured wallets &amp; banks
               </p>
             </div>
           </div>
           <button
             type="button"
             onClick={onOpenModesModal}
-            className="apple-btn apple-btn-secondary text-xs flex items-center gap-1 font-semibold text-[var(--accent)]"
+            className="apple-btn apple-btn-secondary text-xs flex items-center gap-1 font-semibold text-[var(--accent-text,var(--accent))] shrink-0"
           >
-            <Plus className="w-3.5 h-3.5" />
+            <Plus className="w-3.5 h-3.5" aria-hidden="true" />
             <span>Manage</span>
           </button>
         </div>
@@ -124,22 +124,24 @@ export const AccountsView: React.FC<AccountsViewProps> = ({
             return (
               <div
                 key={mode.id}
-                className="apple-card p-4 flex flex-col justify-between gap-3 relative overflow-hidden"
+                className="apple-card p-4 flex flex-col justify-between gap-3 relative"
               >
                 <div
-                  className="absolute left-0 top-0 bottom-0 w-1.5"
+                  className="absolute left-0 top-0 bottom-0 w-1.5 rounded-l-[inherit]"
                   style={{ backgroundColor: mode.color }}
+                  aria-hidden="true"
                 />
-                <div className="flex items-center justify-between pl-1">
-                  <div className="flex items-center gap-2">
+                <div className="flex items-center justify-between gap-2 flex-wrap pl-1">
+                  <div className="flex items-center gap-2 min-w-0">
                     <div
-                      className="p-2 rounded-xl text-white shadow-xs"
+                      className="fc-swatch p-2 rounded-xl text-white shadow-xs shrink-0 border border-black/20"
                       style={{ backgroundColor: mode.color }}
+                      aria-hidden="true"
                     >
                       {renderModeIcon(mode.icon, "w-4 h-4")}
                     </div>
-                    <div>
-                      <div className="text-sm font-bold text-[var(--text-primary)]">
+                    <div className="min-w-0">
+                      <div className="text-sm font-bold text-[var(--text-primary)] break-words">
                         {mode.name}
                       </div>
                       <div className="text-[11px] text-[var(--text-secondary)]">
@@ -148,11 +150,11 @@ export const AccountsView: React.FC<AccountsViewProps> = ({
                     </div>
                   </div>
 
-                  <div className="text-right">
+                  <div className="text-right ml-auto">
                     <div className="text-[11px] text-[var(--text-secondary)] font-medium">
                       Net Flow
                     </div>
-                    <div className={`text-base font-mono font-bold ${balance >= 0 ? 'text-emerald-400' : 'text-rose-400'}`}>
+                    <div className={`text-base font-mono font-bold ${balance >= 0 ? 'text-[var(--status-income-text)]' : 'text-[var(--status-expense-text)]'}`}>
                       {balance >= 0 ? '+' : ''}${balance.toFixed(2)}
                     </div>
                   </div>
@@ -164,16 +166,16 @@ export const AccountsView: React.FC<AccountsViewProps> = ({
       </div>
 
       {/* Transfers Summary */}
-      <div className="apple-card p-3.5 flex items-center justify-between">
-        <div className="flex items-center gap-2.5">
-          <div className="p-2 rounded-xl bg-purple-500/15 text-purple-400">
-            <ArrowRightLeft className="w-4 h-4" />
+      <div className="apple-card p-3.5 flex items-center justify-between gap-2 flex-wrap">
+        <div className="flex items-center gap-2.5 min-w-0">
+          <div className="p-2 rounded-xl bg-[var(--status-accent-bg)] text-[var(--status-accent-text)] shrink-0">
+            <ArrowRightLeft className="w-4 h-4" aria-hidden="true" />
           </div>
-          <div>
+          <div className="min-w-0">
             <div className="text-xs font-semibold text-[var(--text-primary)]">
-              Internal Transfers & Cash Flow
+              Internal Transfers &amp; Cash Flow
             </div>
-            <div className="text-[11px] text-[var(--text-secondary)]">
+            <div className="text-[11px] text-[var(--text-secondary)] break-words">
               ${totalTransfers.toFixed(2)} transferred • ${transferFees.toFixed(2)} fees
             </div>
           </div>
@@ -183,9 +185,9 @@ export const AccountsView: React.FC<AccountsViewProps> = ({
       {/* Cloud Vault & Settings Grid */}
       <div className="space-y-3">
         <div className="text-xs font-semibold text-[var(--text-secondary)] uppercase tracking-wider px-1">
-          Vault & System Tools
+          Vault &amp; System Tools
         </div>
-        <div className="grid grid-cols-2 gap-2.5">
+        <div className="grid grid-cols-[repeat(auto-fit,minmax(8.5rem,1fr))] gap-2.5">
           {/* E2EE Cloud Sync */}
           <button
             type="button"

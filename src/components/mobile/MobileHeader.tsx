@@ -42,11 +42,11 @@ export const MobileHeader: React.FC<MobileHeaderProps> = ({
           </div>
 
           <div className="min-w-0">
-            <h1 className="text-base font-bold tracking-tight text-[var(--text-primary)] truncate flex items-center gap-1.5">
+            <h1 className="text-base font-bold tracking-tight text-[var(--text-primary)] leading-snug break-words flex items-center gap-1.5 flex-wrap">
               {title}
             </h1>
-            <p className="text-[11px] text-[var(--text-secondary)] font-medium truncate flex items-center gap-1">
-              <span>☁️</span>
+            <p className="text-[11px] text-[var(--text-secondary)] font-medium leading-snug break-words flex items-center gap-1 flex-wrap">
+              <span aria-hidden="true">☁️</span>
               <span>Local Vault • {status.label}</span>
             </p>
           </div>
@@ -64,8 +64,9 @@ export const MobileHeader: React.FC<MobileHeaderProps> = ({
             }`}
             title="Toggle Search"
             aria-label="Toggle Search"
+            aria-pressed={isSearchActive}
           >
-            <Search className="w-4 h-4" />
+            <Search className="w-4 h-4" aria-hidden="true" />
           </button>
 
           <button
@@ -76,7 +77,7 @@ export const MobileHeader: React.FC<MobileHeaderProps> = ({
             aria-label="Vault Settings & Sync"
           >
             <div className="w-full h-full bg-[var(--bg-primary)] rounded-[10px] flex items-center justify-center text-[var(--text-primary)] hover:bg-transparent hover:text-white transition-colors">
-              <User className="w-4 h-4" />
+              <User className="w-4 h-4" aria-hidden="true" />
             </div>
           </button>
         </div>

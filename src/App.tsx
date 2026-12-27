@@ -50,6 +50,14 @@ import { ResponsiveUiProvider } from './responsive-ui/ResponsiveUiContext';
 import { ResponsiveAtmosphere } from './responsive-ui/ResponsiveAtmosphere';
 import { ResponsiveWeatherPill } from './responsive-ui/ResponsiveWeatherPill';
 import { ResponsiveAmbientBanner } from './responsive-ui/ResponsiveAmbientBanner';
+import { LiveAnnouncerProvider, useLiveAnnouncer } from './components/ui/LiveAnnouncer';
+import { SkipLink } from './components/ui/SkipLink';
+import { ActionMenu } from './components/ui/ActionMenu';
+import { FormField } from './components/ui/FormField';
+import { SelectField } from './components/ui/SelectField';
+import { IconButton } from './components/ui/IconButton';
+import { ColorDot } from './components/ui/ColorSwatchPicker';
+import { useMediaQuery } from './hooks/useMediaQuery';
 import { Transaction, PaymentMode, ExpenseDataState, Banner } from './types/expense';
 import { loadExpenseData, saveExpenseData, DEFAULT_BANNERS } from './utils/storage';
 import { TransactionModal } from './components/TransactionModal';
@@ -147,6 +155,7 @@ export const App: React.FC = () => {
   const [isMobileSearchActive, setIsMobileSearchActive] = useState(false);
   const mobileSearchInputRef = React.useRef<HTMLInputElement>(null);
   const lastScrollYRef = React.useRef(0);
+  const isDesktop = useMediaQuery('(min-width: 768px)');
 
   // Scroll direction detection for auto-hiding mobile bottom nav bar & FAB
   useEffect(() => {
@@ -1118,165 +1127,197 @@ export const App: React.FC = () => {
     };
   }, [dataState]);
 
+  const desktopHeaderActions = useMemo(() => [
+    {
+      id: 'modes',
+      label: 'Payment Modes',
+      icon: <CreditCard className="w-4 h-4 text-[var(--accent-text,var(--accent))]" />,
+      onSelect: () => setIsModesModalOpen(true),
+    },
+    {
+      id: 'categories',
+      label: 'Categories',
+      icon: <Tag className="w-4 h-4 text-[var(--status-accent-text)]" />,
+      onSelect: () => setIsCategoriesModalOpen(true),
+    },
+    {
+      id: 'backup',
+      label: 'JSON & Backup',
+      icon: <FileJson className="w-4 h-4 text-[var(--status-income-text)]" />,
+      onSelect: () => setIsImportExportOpen(true),
+    },
+    {
+      id: 'theme',
+      label: 'Theme Customizer',
+      icon: <Palette className="w-4 h-4 text-[var(--accent-text,var(--accent))]" />,
+      onSelect: () => setIsThemeModalOpen(true),
+    },
+  ], []);
+
+  // Close Banner Line Mode dropdown on Escape
+  useEffect(() => {
+    if (!isBannerModeDropdownOpen) return;
+    const handleEsc = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') {
+        e.preventDefault();
+        setIsBannerModeDropdownOpen(false);
+      }
+    };
+    window.addEventListener('keydown', handleEsc);
+    return () => window.removeEventListener('keydown', handleEsc);
+  }, [isBannerModeDropdownOpen]);
+
   return (
-    <ResponsiveUiProvider isActive={currentMode === 'responsive-ui'}>
-      <ResponsiveAtmosphere />
-      <div className="min-h-screen pb-28 md:pb-16">
-      {/* Mobile Top Header (Stitch Exploration) */}
-      <MobileHeader
-        title={
-          mobileTab === 'feed' ? 'Feed Timeline' :
-          mobileTab === 'recurring' ? 'Recurring Bills' :
-          mobileTab === 'analytics' ? 'Analytics Breakdown' :
-          'Vault Accounts'
-        }
-        syncStatus={syncStatus}
-        onSearchToggle={() => {
-          if (mobileTab !== 'feed') setMobileTab('feed');
-          setIsMobileSearchActive(true);
-          setTimeout(() => mobileSearchInputRef.current?.focus(), 60);
-        }}
-        onOpenSync={() => setIsSyncModalOpen(true)}
-        isSearchActive={isMobileSearchActive || Boolean(searchQuery)}
+    <LiveAnnouncerProvider>
+      <LiveAnnouncementBridge
+        toastMessage={toastMessage}
+        pendingBackupPrompt={pendingBackupPrompt}
+        filteredCount={filteredTransactions.length}
+        selectedCount={selectedTxIds.size}
+        isSelectionMode={isSelectionMode}
       />
-
-      {/* Desktop Top Glass Header */}
-      <header className="sticky top-0 z-40 w-full glass-panel border-b border-[var(--border-light)] px-4 sm:px-8 py-3.5 hidden md:block">
-        <div className="max-w-6xl mx-auto flex items-center justify-between gap-4">
-          {/* Logo & Title */}
-          <div className="flex items-center gap-3">
-            <div className="w-10 h-10 rounded-xl bg-gradient-to-tr from-[var(--accent)] to-indigo-500 flex items-center justify-center text-white shadow-md shadow-[var(--accent)]/20">
-              <Sparkles className="w-5 h-5" />
-            </div>
-            <div>
-              <h1 className="text-base sm:text-lg font-bold tracking-tight text-[var(--text-primary)] flex items-center gap-2">
-                Expense Tracker
-                <span className="text-[10px] uppercase font-semibold px-2 py-0.5 rounded-full bg-[var(--accent-bg)] text-[var(--accent)] border border-[var(--accent)]/30">
-                  Glassmorphism
-                </span>
-              </h1>
-              <p className="text-xs text-[var(--text-secondary)] hidden sm:block">
-                Browser local storage & Keep notes companion
-              </p>
-            </div>
-          </div>
-
-          {/* Action Tools */}
-          <div className="flex items-center gap-2">
-            <button
-              onClick={() => { setEditingTx(null); setIsTxModalOpen(true); }}
-              className="apple-btn apple-btn-primary text-xs sm:text-sm font-semibold shadow-sm"
-              title="Add New Transaction"
-            >
-              <Plus className="w-4 h-4" />
-              <span className="hidden sm:inline">Add Transaction</span>
-            </button>
-
-            <button
-              onClick={() => setIsModesModalOpen(true)}
-              className="apple-btn apple-btn-secondary text-xs sm:text-sm font-medium"
-              title="Manage Payment Modes"
-            >
-              <CreditCard className="w-4 h-4 text-[var(--accent)]" />
-              <span className="hidden md:inline">Payment Modes</span>
-            </button>
-
-            <button
-              onClick={() => setIsCategoriesModalOpen(true)}
-              className="apple-btn apple-btn-secondary text-xs sm:text-sm font-medium"
-              title="Manage Categories"
-            >
-              <Tag className="w-4 h-4 text-[var(--status-accent-text)]" aria-hidden="true" />
-              <span className="hidden md:inline">Categories</span>
-            </button>
-
-            <button
-              onClick={() => setShowAnalytics(prev => !prev)}
-              className={`apple-btn text-xs sm:text-sm font-medium transition-all ${
-                showAnalytics
-                  ? 'border-[var(--accent)] bg-[var(--accent-bg)] text-[var(--accent)] shadow-sm'
-                  : 'apple-btn-secondary'
-              }`}
-              title={showAnalytics ? "Hide Visual Analytics" : "Show Visual Analytics & Charts"}
-            >
-              <BarChart3 className="w-4 h-4 text-[var(--accent)]" />
-              <span className="hidden md:inline">{showAnalytics ? 'Hide Charts' : 'Analytics'}</span>
-            </button>
-
-            <button
-              onClick={() => setIsImportExportOpen(true)}
-              className="apple-btn apple-btn-secondary text-xs sm:text-sm font-medium"
-              title="Export or Import JSON Data"
-            >
-              <FileJson className="w-4 h-4 text-[var(--status-income-text)]" aria-hidden="true" />
-              <span className="hidden lg:inline">JSON & Backup</span>
-            </button>
-
-            {/* Live E2EE Cloud Sync Status Badge */}
-            <button
-              onClick={() => setIsSyncModalOpen(true)}
-              className={`apple-btn text-xs sm:text-sm font-medium transition-all flex items-center gap-1.5 ${
-                syncStatus.state === 'synced'
-                  ? 'border-[var(--status-info-border)] bg-[var(--status-info-bg)] text-[var(--status-info-text)] shadow-sm'
-                  : syncStatus.state === 'syncing'
-                  ? 'border-[var(--status-warning-border)] bg-[var(--status-warning-bg)] text-[var(--status-warning-text)]'
-                  : syncStatus.state === 'offline'
-                  ? 'border-[var(--border)] bg-[var(--bg-hover)] text-[var(--text-secondary)]'
-                  : syncStatus.state === 'error'
-                  ? 'border-[var(--status-expense-border)] bg-[var(--status-expense-bg)] text-[var(--status-expense-text)]'
-                  : 'apple-btn-secondary text-[var(--text-secondary)] hover:text-[var(--text-primary)]'
-              }`}
+      <ResponsiveUiProvider isActive={currentMode === 'responsive-ui'}>
+        <ResponsiveAtmosphere />
+        <div id="app-shell-root" className="min-h-screen pb-32 md:pb-16">
+          <SkipLink />
+          {/* Mount strictly one header and h1 per active breakpoint (WCAG 2.2 SC 1.3.1) */}
+          {!isDesktop ? (
+            <MobileHeader
               title={
-                syncStatus.state === 'synced' ? 'E2EE Cloud Sync: Active & Synced' :
-                syncStatus.state === 'syncing' ? 'E2EE Cloud Sync: Synchronizing...' :
-                syncStatus.state === 'offline' ? 'E2EE Cloud Sync: Offline' :
-                syncStatus.state === 'error' ? 'E2EE Cloud Sync: Error' : 'Configure E2EE Cloud Sync'
+                mobileTab === 'feed' ? 'Feed Timeline' :
+                mobileTab === 'recurring' ? 'Recurring Bills' :
+                mobileTab === 'analytics' ? 'Analytics Breakdown' :
+                'Vault Accounts'
               }
-            >
-              <Cloud className={`w-4 h-4 ${syncStatus.state === 'syncing' ? 'animate-spin text-amber-400' : syncStatus.state === 'synced' ? 'text-cyan-400' : ''}`} />
-              <span className="hidden md:inline font-mono text-xs">
-                {syncStatus.state === 'synced' ? 'Synced' :
-                 syncStatus.state === 'syncing' ? 'Syncing...' :
-                 syncStatus.state === 'offline' ? 'Offline' :
-                 syncStatus.state === 'error' ? 'Sync Error' : 'Sync'}
-              </span>
-            </button>
+              syncStatus={syncStatus}
+              onSearchToggle={() => {
+                if (mobileTab !== 'feed') setMobileTab('feed');
+                setIsMobileSearchActive(true);
+                setTimeout(() => mobileSearchInputRef.current?.focus(), 60);
+              }}
+              onOpenSync={() => setIsSyncModalOpen(true)}
+              isSearchActive={isMobileSearchActive || Boolean(searchQuery)}
+            />
+          ) : (
+            <header className="sticky top-0 z-40 w-full glass-panel border-b border-[var(--border-light)] px-4 sm:px-8 py-3.5">
+              <div className="max-w-6xl mx-auto flex items-center justify-between gap-3">
+                {/* Logo & Title */}
+                <div className="flex items-center gap-3 min-w-0">
+                  <div className="w-10 h-10 rounded-xl bg-gradient-to-tr from-[var(--accent)] to-indigo-500 flex items-center justify-center text-white shadow-md shadow-[var(--accent)]/20 shrink-0" aria-hidden="true">
+                    <Sparkles className="w-5 h-5" />
+                  </div>
+                  <div className="min-w-0">
+                    <h1 className="text-base sm:text-lg font-bold tracking-tight text-[var(--text-primary)] flex items-center gap-2 flex-wrap">
+                      <span>Expense Tracker</span>
+                      <span className="text-[10px] uppercase font-semibold px-2 py-0.5 rounded-full bg-[var(--accent-bg)] text-[var(--accent-text,var(--accent))] border border-[var(--accent)]/30">
+                        Glassmorphism
+                      </span>
+                    </h1>
+                    <p className="text-xs text-[var(--text-secondary)] hidden lg:block">
+                      Browser local storage &amp; Keep notes companion
+                    </p>
+                  </div>
+                </div>
 
-            <ResponsiveWeatherPill onOpenSettings={() => setIsThemeModalOpen(true)} />
+                {/* Compact Single-Row Action Tools with Overflow ActionMenu */}
+                <div className="flex items-center gap-2 shrink-0">
+                  <button
+                    type="button"
+                    onClick={() => { setEditingTx(null); setIsTxModalOpen(true); }}
+                    className="apple-btn apple-btn-primary text-xs sm:text-sm font-semibold shadow-sm"
+                    title="Add New Transaction"
+                  >
+                    <Plus className="w-4 h-4" aria-hidden="true" />
+                    <span className="hidden lg:inline">Add Transaction</span>
+                  </button>
 
-            <button
-              onClick={() => setIsThemeModalOpen(true)}
-              className="apple-btn apple-btn-secondary text-xs sm:text-sm font-medium p-2"
-              title="Theme Customizer"
-            >
-              <Palette className="w-4 h-4 text-[var(--accent)]" />
-            </button>
+                  <button
+                    type="button"
+                    aria-expanded={showAnalytics}
+                    onClick={() => setShowAnalytics(prev => !prev)}
+                    className={`apple-btn text-xs sm:text-sm font-medium transition-all ${
+                      showAnalytics
+                        ? 'border border-[var(--accent)] bg-[var(--accent-bg)] text-[var(--accent-text,var(--accent))] shadow-sm'
+                        : 'apple-btn-secondary'
+                    }`}
+                    title={showAnalytics ? "Hide Visual Analytics" : "Show Visual Analytics & Charts"}
+                  >
+                    <BarChart3 className="w-4 h-4 text-[var(--accent-text,var(--accent))]" aria-hidden="true" />
+                    <span className="hidden xl:inline">{showAnalytics ? 'Hide Charts' : 'Analytics'}</span>
+                  </button>
 
-            <button
-              onClick={handleToggleTheme}
-              className="apple-btn apple-btn-secondary text-xs sm:text-sm font-medium p-2"
-              title={
-                currentMode === 'dark'
-                  ? 'Switch to Light Mode'
-                  : currentMode === 'light'
-                  ? 'Switch to Responsive UI Mode'
-                  : 'Switch to Dark Mode'
-              }
-            >
-              {currentMode === 'dark' ? (
-                <Moon className="w-4 h-4 text-[var(--accent)]" />
-              ) : currentMode === 'light' ? (
-                <Sun className="w-4 h-4 text-[var(--warning)]" />
-              ) : (
-                <CloudSun className="w-4 h-4 text-[var(--accent)]" />
-              )}
-            </button>
-          </div>
-        </div>
-      </header>
+                  {/* Live E2EE Cloud Sync Status Badge */}
+                  <button
+                    type="button"
+                    onClick={() => setIsSyncModalOpen(true)}
+                    className={`apple-btn text-xs sm:text-sm font-medium transition-all flex items-center gap-1.5 ${
+                      syncStatus.state === 'synced'
+                        ? 'border border-[var(--status-info-border)] bg-[var(--status-info-bg)] text-[var(--status-info-text)] shadow-sm'
+                        : syncStatus.state === 'syncing'
+                        ? 'border border-[var(--status-warning-border)] bg-[var(--status-warning-bg)] text-[var(--status-warning-text)]'
+                        : syncStatus.state === 'offline'
+                        ? 'border border-[var(--border)] bg-[var(--bg-hover)] text-[var(--text-secondary)]'
+                        : syncStatus.state === 'error'
+                        ? 'border border-[var(--status-expense-border)] bg-[var(--status-expense-bg)] text-[var(--status-expense-text)]'
+                        : 'apple-btn-secondary text-[var(--text-secondary)] hover:text-[var(--text-primary)]'
+                    }`}
+                    aria-label={
+                      syncStatus.state === 'synced' ? 'E2EE Cloud Sync: Synced' :
+                      syncStatus.state === 'syncing' ? 'E2EE Cloud Sync: Syncing' :
+                      syncStatus.state === 'offline' ? 'E2EE Cloud Sync: Offline' :
+                      syncStatus.state === 'error' ? 'E2EE Cloud Sync: Error' : 'Configure E2EE Cloud Sync'
+                    }
+                    title={
+                      syncStatus.state === 'synced' ? 'E2EE Cloud Sync: Active & Synced' :
+                      syncStatus.state === 'syncing' ? 'E2EE Cloud Sync: Synchronizing...' :
+                      syncStatus.state === 'offline' ? 'E2EE Cloud Sync: Offline' :
+                      syncStatus.state === 'error' ? 'E2EE Cloud Sync: Error' : 'Configure E2EE Cloud Sync'
+                    }
+                  >
+                    <Cloud className={`w-4 h-4 ${syncStatus.state === 'syncing' ? 'animate-spin' : ''}`} aria-hidden="true" />
+                    <span className="hidden lg:inline font-mono text-xs">
+                      {syncStatus.state === 'synced' ? 'Synced' :
+                       syncStatus.state === 'syncing' ? 'Syncing...' :
+                       syncStatus.state === 'offline' ? 'Offline' :
+                       syncStatus.state === 'error' ? 'Sync Error' : 'Sync'}
+                    </span>
+                  </button>
 
-      {/* Main Container */}
-      <main className="max-w-6xl mx-auto px-4 sm:px-8 pt-4 sm:pt-6 space-y-5 sm:space-y-6">
+                  <ResponsiveWeatherPill onOpenSettings={() => setIsThemeModalOpen(true)} />
+
+                  <ActionMenu
+                    items={desktopHeaderActions}
+                    triggerLabel="More"
+                    ariaLabel="More workspace tools"
+                  />
+
+                  <IconButton
+                    onClick={handleToggleTheme}
+                    className="apple-btn apple-btn-secondary text-xs sm:text-sm font-medium p-2"
+                    ariaLabel={
+                      currentMode === 'dark'
+                        ? 'Switch to Light Mode'
+                        : currentMode === 'light'
+                        ? 'Switch to Responsive UI Mode'
+                        : 'Switch to Dark Mode'
+                    }
+                    icon={
+                      currentMode === 'dark' ? (
+                        <Moon className="w-4 h-4 text-[var(--accent-text,var(--accent))]" />
+                      ) : currentMode === 'light' ? (
+                        <Sun className="w-4 h-4 text-[var(--status-warning-text)]" />
+                      ) : (
+                        <CloudSun className="w-4 h-4 text-[var(--accent-text,var(--accent))]" />
+                      )
+                    }
+                  />
+                </div>
+              </div>
+            </header>
+          )}
+
+          {/* Main Container */}
+          <main id="main-content" tabIndex={-1} className="max-w-6xl mx-auto px-4 sm:px-8 pt-4 sm:pt-6 space-y-5 sm:space-y-6">
         <ResponsiveAmbientBanner />
         {mobileTab === 'accounts' ? (
           <AccountsView
@@ -1362,36 +1403,38 @@ export const App: React.FC = () => {
                 syncState={syncStatus.state}
               />
 
-              {/* Rounded Dark Glass Search Bar with Filter Sliders */}
-              <div className="relative flex items-center">
-                <div className="absolute inset-y-0 left-0 pl-3.5 flex items-center pointer-events-none text-[var(--text-secondary)]">
-                  <Search className="w-4 h-4" />
-                </div>
-                <input
-                  ref={mobileSearchInputRef}
-                  type="text"
-                  value={searchQuery}
-                  onChange={(e) => setSearchQuery(e.target.value)}
-                  placeholder="Search rent, groceries, salary..."
-                  className="apple-input apple-input-with-icon pl-10 pr-12 text-xs rounded-2xl bg-[var(--bg-secondary)] border-[var(--border-light)] focus:border-[var(--accent)] shadow-xs"
-                />
-                <button
-                  type="button"
+              {/* Non-overlapping Flex Search Bar with Filter Sliders (WCAG 2.2 SC 1.4.4 / 1.3.1) */}
+              <div className="flex items-center gap-2 rounded-2xl bg-[var(--bg-secondary)] border border-[var(--input-border)] px-3 py-1.5 shadow-xs focus-ring-within">
+                <Search className="w-4 h-4 text-[var(--text-secondary)] shrink-0" aria-hidden="true" />
+                <FormField label="Search transactions" hideLabel className="flex-1 min-w-0">
+                  <input
+                    ref={mobileSearchInputRef}
+                    type="text"
+                    value={searchQuery}
+                    onChange={(e) => setSearchQuery(e.target.value)}
+                    placeholder="Search rent, groceries, salary..."
+                    className="w-full py-1 bg-transparent text-xs text-[var(--text-primary)] placeholder-[var(--text-tertiary)] min-w-0"
+                  />
+                </FormField>
+                <IconButton
                   onClick={() => setIsFilterSheetOpen(true)}
-                  className={`absolute inset-y-1.5 right-1.5 px-2.5 rounded-xl flex items-center justify-center gap-1 transition-all border cursor-pointer ${
+                  ariaLabel={activeSecondaryFilterCount > 0 ? `Open filter drawer (${activeSecondaryFilterCount} active)` : 'Open filter drawer'}
+                  className={`px-2.5 py-1.5 rounded-xl flex items-center justify-center gap-1 transition-all border cursor-pointer shrink-0 ${
                     activeSecondaryFilterCount > 0
-                      ? 'bg-[var(--accent-bg)] border-[var(--accent)] text-[var(--accent)]'
+                      ? 'bg-[var(--accent-bg)] border-[var(--accent)] text-[var(--accent-text,var(--accent))]'
                       : 'hover:bg-[var(--bg-hover)] border-transparent text-[var(--text-secondary)] hover:text-[var(--text-primary)]'
                   }`}
-                  title="Open Filter Drawer"
-                >
-                  <SlidersHorizontal className="w-4 h-4" />
-                  {activeSecondaryFilterCount > 0 && (
-                    <span className="w-4 h-4 rounded-full bg-[var(--accent)] text-white text-[10px] font-bold flex items-center justify-center font-mono">
-                      {activeSecondaryFilterCount}
+                  icon={
+                    <span className="inline-flex items-center gap-1">
+                      <SlidersHorizontal className="w-4 h-4" />
+                      {activeSecondaryFilterCount > 0 && (
+                        <span className="min-w-4 h-4 px-1 rounded-full bg-[var(--accent)] text-[var(--accent-fg)] text-[10px] font-bold flex items-center justify-center font-mono">
+                          {activeSecondaryFilterCount}
+                        </span>
+                      )}
                     </span>
-                  )}
-                </button>
+                  }
+                />
               </div>
 
               {/* Banner Filter Chips Scroller */}
@@ -1499,7 +1542,7 @@ export const App: React.FC = () => {
         </section>
 
         {/* Quick Payment Modes Pills Bar */}
-        <div className="flex items-center gap-2 overflow-x-auto pb-1 scrollbar-none">
+        <div className="flex items-center gap-2 overflow-x-auto pb-1 scrollbar-none" role="group" aria-label="Filter by payment account">
           <span className="text-xs font-semibold text-[var(--text-secondary)] uppercase tracking-wider shrink-0 mr-1">
             Accounts:
           </span>
@@ -1509,41 +1552,45 @@ export const App: React.FC = () => {
             return (
               <button
                 key={mode.id}
+                type="button"
+                data-filter-pill="true"
+                aria-pressed={isSelected}
                 onClick={() => setSelectedModeFilter(isSelected ? 'all' : mode.id)}
-                className={`px-3 py-1.5 rounded-xl border text-xs font-medium flex items-center gap-2 transition-all shrink-0 ${
+                className={`px-3 py-1.5 rounded-xl border text-xs font-medium flex items-center gap-2 transition-all shrink-0 cursor-pointer ${
                   isSelected
-                    ? 'border-[var(--accent)] bg-[var(--accent-bg)] text-[var(--text-primary)] shadow-sm'
+                    ? 'border-[var(--accent)] bg-[var(--accent-bg)] text-[var(--text-primary)] shadow-sm font-semibold'
                     : 'border-[var(--border-light)] bg-[var(--bg-secondary)] text-[var(--text-secondary)] hover:border-[var(--text-secondary)]/30'
                 }`}
               >
-                <span 
-                  className="w-2.5 h-2.5 rounded-full inline-block"
-                  style={{ backgroundColor: mode.color }}
-                />
+                <ColorDot color={mode.color} className="w-2.5 h-2.5" />
                 <span className="font-medium">{mode.name}</span>
                 <span className="font-mono text-[11px] opacity-75">${spent.toFixed(2)}</span>
               </button>
             );
           })}
           <button
+            type="button"
             onClick={() => setIsModesModalOpen(true)}
-            className="px-2.5 py-1.5 rounded-xl border border-dashed border-[var(--border-light)] hover:border-[var(--accent)] text-xs text-[var(--accent)] flex items-center gap-1 shrink-0"
+            className="px-2.5 py-1.5 rounded-xl border border-dashed border-[var(--input-border)] hover:border-[var(--accent)] text-xs text-[var(--accent-text,var(--accent))] flex items-center gap-1 shrink-0 cursor-pointer"
           >
-            <Plus className="w-3.5 h-3.5" /> Edit Modes
+            <Plus className="w-3.5 h-3.5" aria-hidden="true" /> Edit Modes
           </button>
         </div>
 
         {/* Quick Banners / Groups Pills Bar */}
-        <div className="flex items-center gap-2 overflow-x-auto pb-1 scrollbar-none">
+        <div className="flex items-center gap-2 overflow-x-auto pb-1 scrollbar-none" role="group" aria-label="Filter by banner">
           <span className="text-xs font-semibold text-[var(--text-secondary)] uppercase tracking-wider shrink-0 mr-1 flex items-center gap-1">
-            <Bookmark className="w-3.5 h-3.5 text-purple-400" />
+            <Bookmark className="w-3.5 h-3.5 text-[var(--status-accent-text)]" aria-hidden="true" />
             Banners:
           </span>
           <button
+            type="button"
+            data-filter-pill="true"
+            aria-pressed={selectedBannerFilter === 'all'}
             onClick={() => setSelectedBannerFilter('all')}
-            className={`px-3 py-1.5 rounded-xl border text-xs font-medium transition-all shrink-0 ${
+            className={`px-3 py-1.5 rounded-xl border text-xs font-medium transition-all shrink-0 cursor-pointer ${
               selectedBannerFilter === 'all'
-                ? 'border-[var(--accent)] bg-[var(--accent-bg)] text-[var(--text-primary)] shadow-sm'
+                ? 'border-[var(--accent)] bg-[var(--accent-bg)] text-[var(--text-primary)] shadow-sm font-semibold'
                 : 'border-[var(--border-light)] bg-[var(--bg-secondary)] text-[var(--text-secondary)] hover:border-[var(--text-secondary)]/30'
             }`}
           >
@@ -1555,28 +1602,29 @@ export const App: React.FC = () => {
             return (
               <button
                 key={banner.id}
+                type="button"
+                data-filter-pill="true"
+                aria-pressed={isSelected}
                 onClick={() => setSelectedBannerFilter(isSelected ? 'all' : banner.id)}
-                className={`px-3 py-1.5 rounded-xl border text-xs font-medium flex items-center gap-2 transition-all shrink-0 ${
+                className={`px-3 py-1.5 rounded-xl border text-xs font-medium flex items-center gap-2 transition-all shrink-0 cursor-pointer ${
                   isSelected
-                    ? 'shadow-sm ring-1 ring-white/30 text-white'
+                    ? 'shadow-sm ring-2 ring-[var(--focus-ring)] text-white font-semibold'
                     : 'border-[var(--border-light)] bg-[var(--bg-secondary)] text-[var(--text-secondary)] hover:border-[var(--text-secondary)]/30'
                 }`}
                 style={isSelected ? { backgroundColor: banner.color } : {}}
               >
-                <span 
-                  className={`w-2.5 h-2.5 rounded-full inline-block ${isSelected ? 'bg-white' : ''}`}
-                  style={!isSelected ? { backgroundColor: banner.color } : {}}
-                />
+                <ColorDot color={isSelected ? '#ffffff' : banner.color} className="w-2.5 h-2.5" />
                 <span className="font-medium">{banner.name}</span>
                 <span className="font-mono text-[11px] opacity-80 font-bold">({count})</span>
               </button>
             );
           })}
           <button
+            type="button"
             onClick={() => setIsBannersModalOpen(true)}
-            className="px-2.5 py-1.5 rounded-xl border border-dashed border-[var(--border-light)] hover:border-[var(--accent)] text-xs text-[var(--accent)] flex items-center gap-1 shrink-0"
+            className="px-2.5 py-1.5 rounded-xl border border-dashed border-[var(--input-border)] hover:border-[var(--accent)] text-xs text-[var(--accent-text,var(--accent))] flex items-center gap-1 shrink-0 cursor-pointer"
           >
-            <Plus className="w-3.5 h-3.5" /> Manage Banners
+            <Plus className="w-3.5 h-3.5" aria-hidden="true" /> Manage Banners
           </button>
         </div>
 
@@ -1618,103 +1666,105 @@ export const App: React.FC = () => {
               </div>
             </div>
             <button
+              type="button"
+              aria-expanded={showAnalytics}
               onClick={() => setShowAnalytics(true)}
-              className="apple-btn apple-btn-secondary text-xs py-1.5 px-3 font-semibold hover:border-[var(--accent)] text-[var(--accent)] flex items-center gap-1.5 shrink-0"
+              className="apple-btn apple-btn-secondary text-xs py-1.5 px-3 font-semibold hover:border-[var(--accent)] text-[var(--accent-text,var(--accent))] flex items-center gap-1.5 shrink-0"
               title="Reveal visual analytics charts"
             >
               <span>Reveal Analytics</span>
-              <ChevronDown className="w-3.5 h-3.5" />
+              <ChevronDown className="w-3.5 h-3.5" aria-hidden="true" />
             </button>
           </div>
         )}
 
         {/* Filters and Search Bar */}
-        <section className="apple-card p-4 space-y-3">
+        <section className="apple-card p-4 space-y-3" aria-label="Search and filter transactions">
           <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-6 gap-3">
             {/* Search Input */}
-            <div className="relative">
-              <div className="absolute inset-y-0 left-0 pl-3 flex items-center pointer-events-none text-[var(--text-secondary)]">
-                <Search className="w-4 h-4" />
-              </div>
-              <input
-                type="text"
-                value={searchQuery}
-                onChange={(e) => setSearchQuery(e.target.value)}
-                placeholder="Search rent, grocery..."
-                className="apple-input apple-input-with-icon pl-9 text-xs"
-              />
+            <div className="flex items-center gap-2 px-3 rounded-lg bg-[var(--input-bg)] border border-[var(--input-border)] focus-ring-within">
+              <Search className="w-4 h-4 text-[var(--text-secondary)] shrink-0" aria-hidden="true" />
+              <FormField label="Search transactions" hideLabel className="flex-1 min-w-0">
+                <input
+                  type="text"
+                  value={searchQuery}
+                  onChange={(e) => setSearchQuery(e.target.value)}
+                  placeholder="Search rent, grocery..."
+                  className="w-full py-2 bg-transparent text-xs text-[var(--text-primary)] placeholder-[var(--text-tertiary)]"
+                />
+              </FormField>
             </div>
 
             {/* Filter by Type */}
-            <div>
-              <select
-                value={selectedTypeFilter}
-                onChange={(e) => setSelectedTypeFilter(e.target.value)}
-                className="apple-input text-xs"
-              >
-                <option value="all">All Types (Expenses, Transfers, Income)</option>
-                <option value="expense">Expenses Only</option>
-                <option value="transfer">Transfers Only</option>
-                <option value="income">Income / Deposits Only</option>
-                <option value="recurring">Recurring Expenses Only</option>
-              </select>
-            </div>
+            <SelectField
+              label="Filter by transaction type"
+              hideLabel
+              value={selectedTypeFilter}
+              onChange={(e) => setSelectedTypeFilter(e.target.value)}
+              className="apple-input text-xs"
+            >
+              <option value="all">All Types (Expenses, Transfers, Income)</option>
+              <option value="expense">Expenses Only</option>
+              <option value="transfer">Transfers Only</option>
+              <option value="income">Income / Deposits Only</option>
+              <option value="recurring">Recurring Expenses Only</option>
+            </SelectField>
 
             {/* Filter by Mode */}
-            <div>
-              <select
-                value={selectedModeFilter}
-                onChange={(e) => setSelectedModeFilter(e.target.value)}
-                className="apple-input text-xs"
-              >
-                <option value="all">All Payment Modes</option>
-                {dataState.paymentModes.map(m => (
-                  <option key={m.id} value={m.id}>{m.name}</option>
-                ))}
-              </select>
-            </div>
+            <SelectField
+              label="Filter by payment mode"
+              hideLabel
+              value={selectedModeFilter}
+              onChange={(e) => setSelectedModeFilter(e.target.value)}
+              className="apple-input text-xs"
+            >
+              <option value="all">All Payment Modes</option>
+              {dataState.paymentModes.map(m => (
+                <option key={m.id} value={m.id}>{m.name}</option>
+              ))}
+            </SelectField>
 
             {/* Filter by Category */}
-            <div>
-              <select
-                value={selectedCategoryFilter}
-                onChange={(e) => setSelectedCategoryFilter(e.target.value)}
-                className="apple-input text-xs"
-              >
-                <option value="all">All Categories</option>
-                {dataState.categories.map(c => (
-                  <option key={c} value={c}>{c}</option>
-                ))}
-              </select>
-            </div>
+            <SelectField
+              label="Filter by category"
+              hideLabel
+              value={selectedCategoryFilter}
+              onChange={(e) => setSelectedCategoryFilter(e.target.value)}
+              className="apple-input text-xs"
+            >
+              <option value="all">All Categories</option>
+              {dataState.categories.map(c => (
+                <option key={c} value={c}>{c}</option>
+              ))}
+            </SelectField>
 
             {/* Filter by Banner */}
-            <div>
-              <select
-                value={selectedBannerFilter}
-                onChange={(e) => setSelectedBannerFilter(e.target.value)}
-                className="apple-input text-xs"
-              >
-                <option value="all">All Banners / Groups</option>
-                {(dataState.banners || []).map(b => (
-                  <option key={b.id} value={b.id}>{b.name}</option>
-                ))}
-              </select>
-            </div>
+            <SelectField
+              label="Filter by banner"
+              hideLabel
+              value={selectedBannerFilter}
+              onChange={(e) => setSelectedBannerFilter(e.target.value)}
+              className="apple-input text-xs"
+            >
+              <option value="all">All Banners / Groups</option>
+              {(dataState.banners || []).map(b => (
+                <option key={b.id} value={b.id}>{b.name}</option>
+              ))}
+            </SelectField>
 
             {/* Filter by Month */}
-            <div>
-              <select
-                value={selectedMonthFilter}
-                onChange={(e) => setSelectedMonthFilter(e.target.value)}
-                className="apple-input text-xs"
-              >
-                <option value="all">All Months</option>
-                {availableMonths.map(m => (
-                  <option key={m} value={m}>{m}</option>
-                ))}
-              </select>
-            </div>
+            <SelectField
+              label="Filter by month"
+              hideLabel
+              value={selectedMonthFilter}
+              onChange={(e) => setSelectedMonthFilter(e.target.value)}
+              className="apple-input text-xs"
+            >
+              <option value="all">All Months</option>
+              {availableMonths.map(m => (
+                <option key={m} value={m}>{m}</option>
+              ))}
+            </SelectField>
           </div>
 
           {/* Active Filter Tags */}
@@ -1778,12 +1828,12 @@ export const App: React.FC = () => {
                   <Bell className="w-4 h-4" />
                 </div>
                 <div>
-                  <h3 className="text-sm font-semibold text-[var(--text-primary)] flex items-center gap-2">
-                    Recurring Reminders & Due Dates
-                    <span className="text-[10px] px-2 py-0.5 rounded-full bg-purple-500/15 text-purple-400 font-medium font-mono">
+                  <h2 className="text-sm font-semibold text-[var(--text-primary)] flex items-center gap-2">
+                    Recurring Reminders &amp; Due Dates
+                    <span className="text-[10px] px-2 py-0.5 rounded-full bg-[var(--status-accent-bg)] text-[var(--status-accent-text)] font-medium font-mono">
                       {upcomingRecurring.length}
                     </span>
-                  </h3>
+                  </h2>
                   <p className="text-xs text-[var(--text-secondary)]">
                     Upcoming scheduled bills, rent, weekly casual income, and on-demand payment templates
                   </p>
@@ -1937,10 +1987,12 @@ export const App: React.FC = () => {
               <div className="relative">
                 <button
                   type="button"
+                  aria-expanded={isBannerModeDropdownOpen}
+                  aria-haspopup="menu"
                   onClick={() => setIsBannerModeDropdownOpen(prev => !prev)}
-                  className={`px-3 py-1.5 rounded-xl border text-xs font-medium flex items-center gap-2 transition-all ${
+                  className={`px-3 py-1.5 rounded-xl border text-xs font-medium flex items-center gap-2 transition-all cursor-pointer ${
                     bannerLineMode !== 'off'
-                      ? 'border-purple-500/40 bg-purple-500/10 text-purple-300 shadow-sm'
+                      ? 'border-[var(--status-accent-border)] bg-[var(--status-accent-bg)] text-[var(--status-accent-text)] shadow-sm'
                       : 'border-[var(--border-light)] bg-[var(--bg-secondary)] text-[var(--text-secondary)] hover:text-[var(--text-primary)]'
                   }`}
                   title="Configure banner tracks visualization mode"
@@ -2358,7 +2410,10 @@ export const App: React.FC = () => {
                                 } ${
                                   isSelected ? 'ring-2 ring-[var(--accent)] bg-[var(--accent-bg)]/30' : ''
                                 }`}
-                                onClick={isSelectionMode ? () => handleToggleTxSelection(tx.id) : undefined}
+                                onClick={isSelectionMode ? (e) => {
+                                  if ((e.target as HTMLElement).closest('input, button, a, label')) return;
+                                  handleToggleTxSelection(tx.id);
+                                } : undefined}
                               >
                                 {/* Left Accent Stripe: Divided equally among all associated banners */}
                                 {bannerLineMode !== 'off' && txBanners.length > 0 && (
@@ -2371,24 +2426,30 @@ export const App: React.FC = () => {
 
                                 {/* Top Row: Left Icon, Description & Right Amount */}
                                 <div className={`flex items-start gap-3 min-w-0 ${bannerLineMode !== 'off' && txBanners.length > 0 ? 'pl-1' : ''}`}>
-                                  {/* Radio / Checkbox Tick in Selection Mode */}
+                                  {/* Native accessible Checkbox in Selection Mode */}
                                   {isSelectionMode && (
-                                    <div 
-                                      onClick={(e) => { e.stopPropagation(); handleToggleTxSelection(tx.id); }}
-                                      className="shrink-0 cursor-pointer pt-1"
+                                    <label
+                                      className="shrink-0 cursor-pointer pt-1 inline-flex items-center justify-center focus-ring-within rounded-full"
+                                      onClick={(e) => e.stopPropagation()}
                                     >
-                                      <div className={`w-5 h-5 rounded-full border flex items-center justify-center transition-all ${
-                                        isSelected 
-                                          ? 'bg-[var(--accent)] border-[var(--accent)] text-white shadow-sm scale-110' 
-                                          : 'border-[var(--text-secondary)]/50 bg-[var(--bg-secondary)] hover:border-[var(--accent)]'
-                                      }`}>
-                                        {isSelected ? (
-                                          <Check className="w-3 h-3 stroke-[3]" />
-                                        ) : (
-                                          <div className="w-1.5 h-1.5 rounded-full bg-transparent" />
-                                        )}
-                                      </div>
-                                    </div>
+                                      <input
+                                        type="checkbox"
+                                        checked={isSelected}
+                                        onChange={() => handleToggleTxSelection(tx.id)}
+                                        aria-label={`Select ${tx.description}, $${tx.amount.toFixed(2)}`}
+                                        className="sr-only"
+                                      />
+                                      <span
+                                        aria-hidden="true"
+                                        className={`w-5 h-5 rounded-full border flex items-center justify-center transition-all ${
+                                          isSelected
+                                            ? 'bg-[var(--accent)] border-[var(--accent)] text-[var(--accent-fg)] shadow-sm scale-110'
+                                            : 'border-[var(--input-border)] bg-[var(--bg-secondary)] hover:border-[var(--accent)]'
+                                        }`}
+                                      >
+                                        {isSelected && <Check className="w-3 h-3 stroke-[3]" />}
+                                      </span>
+                                    </label>
                                   )}
 
                                   {/* Left circular tinted icon indicating transaction direction/category */}
@@ -2407,11 +2468,11 @@ export const App: React.FC = () => {
                                   {/* Title (up to 2 lines) & Metadata */}
                                   <div className="flex-1 min-w-0 space-y-1.5">
                                     <div className="flex items-start justify-between gap-2.5">
-                                      <h4 className={`text-sm font-semibold leading-snug line-clamp-2 ${
+                                      <h3 className={`text-sm font-semibold leading-snug line-clamp-2 ${
                                         isCancelled ? 'line-through text-[var(--text-secondary)]' : 'text-[var(--text-primary)]'
                                       }`}>
                                         {tx.description}
-                                      </h4>
+                                      </h3>
 
                                       {/* Bold Right-aligned Amount */}
                                       <div className="text-right shrink-0">
@@ -2535,39 +2596,34 @@ export const App: React.FC = () => {
 
                                     {/* Inline Quick Action Icons on Bottom Right */}
                                     <div className="flex items-center justify-end gap-1 pt-1 border-t border-[var(--border-light)]/40 mt-1">
-                                      <button
-                                        type="button"
+                                      <IconButton
+                                        ariaLabel={`Repeat ${tx.description} for today`}
                                         onClick={(e) => { e.stopPropagation(); handleRepeatTransaction(tx); }}
-                                        className="p-1.5 rounded-lg hover:bg-purple-500/10 text-[var(--text-secondary)] hover:text-purple-400 transition-colors cursor-pointer"
+                                        className="p-1.5 rounded-lg hover:bg-[var(--status-accent-bg)] text-[var(--text-secondary)] hover:text-[var(--status-accent-text)] transition-colors cursor-pointer"
                                         title="Repeat / Log again for today"
-                                      >
-                                        <Repeat className="w-3.5 h-3.5" />
-                                      </button>
-                                      <button
-                                        type="button"
+                                        icon={<Repeat className="w-3.5 h-3.5" />}
+                                      />
+                                      <IconButton
+                                        ariaLabel={`Repeat ${tx.description} on a specific date`}
                                         onClick={(e) => { e.stopPropagation(); setRepeatDateTx(tx); }}
-                                        className="p-1.5 rounded-lg hover:bg-purple-500/10 text-[var(--text-secondary)] hover:text-purple-400 transition-colors cursor-pointer"
+                                        className="p-1.5 rounded-lg hover:bg-[var(--status-accent-bg)] text-[var(--text-secondary)] hover:text-[var(--status-accent-text)] transition-colors cursor-pointer"
                                         title="Repeat on a specific date"
-                                        aria-label="Repeat on a specific date"
-                                      >
-                                        <CalendarPlus className="w-3.5 h-3.5" />
-                                      </button>
-                                      <button
-                                        type="button"
+                                        icon={<CalendarPlus className="w-3.5 h-3.5" />}
+                                      />
+                                      <IconButton
+                                        ariaLabel={`Edit ${tx.description}`}
                                         onClick={(e) => { e.stopPropagation(); setEditingTx(tx); setIsTxModalOpen(true); }}
                                         className="p-1.5 rounded-lg hover:bg-[var(--bg-hover)] text-[var(--text-secondary)] hover:text-[var(--text-primary)] transition-colors cursor-pointer"
                                         title="Edit transaction"
-                                      >
-                                        <Edit3 className="w-3.5 h-3.5" />
-                                      </button>
-                                      <button
-                                        type="button"
+                                        icon={<Edit3 className="w-3.5 h-3.5" />}
+                                      />
+                                      <IconButton
+                                        ariaLabel={`Delete ${tx.description}`}
                                         onClick={(e) => { e.stopPropagation(); handleDeleteTransaction(tx.id); }}
-                                        className="p-1.5 rounded-lg hover:bg-red-500/10 text-red-400 hover:text-red-500 transition-colors cursor-pointer"
+                                        className="p-1.5 rounded-lg hover:bg-[var(--status-expense-bg)] text-[var(--status-expense-text)] transition-colors cursor-pointer"
                                         title="Delete transaction"
-                                      >
-                                        <Trash2 className="w-3.5 h-3.5" />
-                                      </button>
+                                        icon={<Trash2 className="w-3.5 h-3.5" />}
+                                      />
                                     </div>
                                   </div>
                                 </div>
@@ -2738,8 +2794,63 @@ export const App: React.FC = () => {
         </div>
       )}
       </div>
-    </ResponsiveUiProvider>
+      </ResponsiveUiProvider>
+    </LiveAnnouncerProvider>
   );
+};
+
+interface LiveAnnouncementBridgeProps {
+  toastMessage: string | null;
+  pendingBackupPrompt: boolean;
+  filteredCount: number;
+  selectedCount: number;
+  isSelectionMode: boolean;
+}
+
+const LiveAnnouncementBridge: React.FC<LiveAnnouncementBridgeProps> = ({
+  toastMessage,
+  pendingBackupPrompt,
+  filteredCount,
+  selectedCount,
+  isSelectionMode,
+}) => {
+  const { announcePolite, announceDebounced } = useLiveAnnouncer();
+  const isFirstFilterRef = React.useRef(true);
+  const isFirstSelectRef = React.useRef(true);
+
+  useEffect(() => {
+    if (toastMessage) announcePolite(toastMessage);
+  }, [toastMessage, announcePolite]);
+
+  useEffect(() => {
+    if (pendingBackupPrompt) {
+      announcePolite('Auto-backup due. Authorize folder to save.');
+    }
+  }, [pendingBackupPrompt, announcePolite]);
+
+  useEffect(() => {
+    if (isFirstFilterRef.current) {
+      isFirstFilterRef.current = false;
+      return;
+    }
+    announceDebounced(
+      'feed-count',
+      `Showing ${filteredCount} ${filteredCount === 1 ? 'transaction' : 'transactions'}.`,
+      350
+    );
+  }, [filteredCount, announceDebounced]);
+
+  useEffect(() => {
+    if (isFirstSelectRef.current) {
+      isFirstSelectRef.current = false;
+      return;
+    }
+    if (isSelectionMode) {
+      announceDebounced('selection-count', `${selectedCount} selected.`, 250);
+    }
+  }, [selectedCount, isSelectionMode, announceDebounced]);
+
+  return null;
 };
 
 export default App;
