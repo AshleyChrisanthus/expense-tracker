@@ -367,11 +367,11 @@ export const SyncModal: React.FC<SyncModalProps> = ({ isOpen, onClose }) => {
             <div className="space-y-4">
               <div className="p-4 rounded-xl border border-cyan-500/20 bg-cyan-950/20 flex items-center justify-between">
                 <div className="flex items-center gap-3">
-                  <div className={`w-3.5 h-3.5 rounded-full animate-pulse ${
+                  <div className={`w-3.5 h-3.5 rounded-full ${
                     status.state === 'synced' ? 'bg-emerald-400 shadow-[0_0_10px_rgba(52,211,153,0.6)]' :
                     status.state === 'syncing' ? 'bg-amber-400 shadow-[0_0_10px_rgba(251,191,36,0.6)]' :
                     status.state === 'offline' ? 'bg-gray-400' : 'bg-rose-400'
-                  }`} />
+                  }`} aria-hidden="true" />
                   <div>
                     <h4 className="text-sm font-semibold text-[var(--text-primary)] capitalize">
                       {status.state === 'synced' ? 'Vault Synced' :
@@ -516,7 +516,7 @@ export const SyncModal: React.FC<SyncModalProps> = ({ isOpen, onClose }) => {
                 {isScanning ? (
                   <div className="w-full relative aspect-video max-h-56 bg-black flex items-center justify-center">
                     <video ref={videoRef} className="w-full h-full object-cover" autoPlay playsInline muted />
-                    <div className="absolute inset-0 border-2 border-cyan-400/50 pointer-events-none rounded-xl m-6 animate-pulse" />
+                    <div className="absolute inset-0 border-2 border-cyan-400/50 pointer-events-none rounded-xl m-6" aria-hidden="true" />
                     <button
                       onClick={stopCamera}
                       className="absolute top-2 right-2 px-2.5 py-1 rounded-lg bg-black/60 text-xs text-white border border-white/20"

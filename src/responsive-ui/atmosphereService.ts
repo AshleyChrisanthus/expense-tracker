@@ -97,14 +97,30 @@ function isValidSavedLocation(value: unknown): value is SavedLocation {
   );
 }
 
+export function prefersReducedMotion(): boolean {
+  try {
+    return (
+      typeof window !== 'undefined' &&
+      typeof window.matchMedia === 'function' &&
+      window.matchMedia('(prefers-reduced-motion: reduce)').matches
+    );
+  } catch {
+    return false;
+  }
+}
+
 export function loadResponsiveUiConfig(): ResponsiveUiConfig {
   try {
-    if (typeof localStorage === 'undefined') return { ...DEFAULT_RESPONSIVE_UI_CONFIG };
+    const defaults: ResponsiveUiConfig = {
+      ...DEFAULT_RESPONSIVE_UI_CONFIG,
+      weatherEffects: !prefersReducedMotion(),
+    };
+    if (typeof localStorage === 'undefined') return defaults;
     const raw = localStorage.getItem(RESPONSIVE_UI_CONFIG_KEY);
-    if (!raw) return { ...DEFAULT_RESPONSIVE_UI_CONFIG };
+    if (!raw) return defaults;
     const parsed = JSON.parse(raw) as Partial<ResponsiveUiConfig>;
     return {
-      ...DEFAULT_RESPONSIVE_UI_CONFIG,
+      ...defaults,
       ...parsed,
       locationMode: isValidLocationMode(parsed.locationMode)
         ? parsed.locationMode
@@ -115,7 +131,10 @@ export function loadResponsiveUiConfig(): ResponsiveUiConfig {
         : null,
     };
   } catch {
-    return { ...DEFAULT_RESPONSIVE_UI_CONFIG };
+    return {
+      ...DEFAULT_RESPONSIVE_UI_CONFIG,
+      weatherEffects: !prefersReducedMotion(),
+    };
   }
 }
 
@@ -466,15 +485,19 @@ export function getResponsiveSurfaceTokens(polarity: 'light' | 'dark'): Record<s
       '--modal-bg': '#0f1523',
       '--modal-backdrop': 'rgba(4, 8, 18, 0.56)',
       '--input-bg': 'rgba(255, 255, 255, 0.07)',
-      '--input-border': 'rgba(255, 255, 255, 0.16)',
+      '--input-border': '#7b8ca8',
       '--input-focus': '#60a5fa',
+      '--focus-ring': '#93c5fd',
+      '--focus-ring-offset': '#090f1d',
       '--text-primary': '#f4f6fa',
       '--text-secondary': '#b8c4d8',
-      '--text-tertiary': '#7c8ca6',
-      '--border': 'rgba(255, 255, 255, 0.14)',
+      '--text-tertiary': '#94a3b8',
+      '--border': '#7b8ca8',
       '--border-light': 'rgba(255, 255, 255, 0.12)',
       '--accent': '#60a5fa',
       '--accent-hover': '#93c5fd',
+      '--accent-fg': '#09090b',
+      '--accent-text': '#93c5fd',
       '--accent-bg': 'rgba(96, 165, 250, 0.16)',
       '--tag-bg': 'rgba(96, 165, 250, 0.18)',
       '--tag-text': '#93c5fd',
@@ -494,17 +517,21 @@ export function getResponsiveSurfaceTokens(polarity: 'light' | 'dark'): Record<s
     '--modal-bg': '#ffffff',
     '--modal-backdrop': 'rgba(15, 23, 42, 0.34)',
     '--input-bg': 'rgba(255, 255, 255, 0.55)',
-    '--input-border': 'rgba(15, 23, 42, 0.12)',
-    '--input-focus': '#0284c7',
+    '--input-border': '#556b82',
+    '--input-focus': '#0369a1',
+    '--focus-ring': '#0369a1',
+    '--focus-ring-offset': '#dceaf7',
     '--text-primary': '#141416',
     '--text-secondary': '#475569',
-    '--text-tertiary': '#64748b',
-    '--border': 'rgba(15, 23, 42, 0.12)',
+    '--text-tertiary': '#475569',
+    '--border': '#556b82',
     '--border-light': 'rgba(15, 23, 42, 0.09)',
-    '--accent': '#0284c7',
-    '--accent-hover': '#0369a1',
-    '--accent-bg': 'rgba(2, 132, 199, 0.12)',
-    '--tag-bg': 'rgba(2, 132, 199, 0.12)',
+    '--accent': '#0369a1',
+    '--accent-hover': '#075985',
+    '--accent-fg': '#ffffff',
+    '--accent-text': '#0369a1',
+    '--accent-bg': 'rgba(3, 105, 161, 0.12)',
+    '--tag-bg': 'rgba(3, 105, 161, 0.12)',
     '--tag-text': '#0369a1',
     '--toast-bg': '#ffffff',
     '--toast-text': '#141416',

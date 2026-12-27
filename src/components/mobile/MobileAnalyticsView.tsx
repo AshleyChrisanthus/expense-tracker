@@ -194,8 +194,8 @@ export const MobileAnalyticsView: React.FC<MobileAnalyticsViewProps> = ({
             <span>FINANCIAL OVERVIEW</span>
           </div>
 
-          <div className="inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-full bg-emerald-500/10 border border-emerald-500/25 text-[10px] font-semibold text-emerald-400">
-            <span className="w-1.5 h-1.5 rounded-full bg-emerald-500 animate-pulse" />
+          <div className="inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-full bg-[var(--status-income-bg)] border border-[var(--status-income-border)] text-[10px] font-semibold text-[var(--status-income-text)]">
+            <span className="w-1.5 h-1.5 rounded-full bg-[var(--status-income-text)]" aria-hidden="true" />
             <span>Live Calcs</span>
           </div>
         </div>
@@ -316,24 +316,24 @@ export const MobileAnalyticsView: React.FC<MobileAnalyticsViewProps> = ({
           <div 
             className={`inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full text-[10px] font-mono font-bold border ${
               equilibrium.isPositiveDelta
-                ? 'bg-emerald-500/15 border-emerald-500/30 text-emerald-400'
-                : 'bg-rose-500/15 border-rose-500/30 text-rose-400'
+                ? 'bg-[var(--status-income-bg)] border-[var(--status-income-border)] text-[var(--status-income-text)]'
+                : 'bg-[var(--status-expense-bg)] border-[var(--status-expense-border)] text-[var(--status-expense-text)]'
             }`}
           >
-            <span>📈 {equilibrium.momDeltaLabel}</span>
+            <span><span aria-hidden="true">📈 </span>{equilibrium.momDeltaLabel}</span>
           </div>
         </div>
 
         {/* 2-Column Comparison Boxes */}
         <div className="grid grid-cols-2 gap-3">
           {/* Total Inflow Box */}
-          <div className="p-3.5 rounded-2xl bg-[var(--bg-primary)]/70 border border-emerald-500/20 flex flex-col justify-between">
+          <div className="p-3.5 rounded-2xl bg-[var(--bg-primary)]/70 border border-[var(--status-income-border)] flex flex-col justify-between min-w-0">
             <div className="flex items-center gap-1 text-[11px] font-bold text-[var(--text-secondary)] uppercase tracking-wider mb-1">
-              <ArrowDownLeft className="w-3.5 h-3.5 text-emerald-400" />
+              <ArrowDownLeft className="w-3.5 h-3.5 text-[var(--status-income-text)] shrink-0" aria-hidden="true" />
               <span>Total Inflow</span>
             </div>
             <div>
-              <div className="text-lg sm:text-xl font-extrabold font-mono text-emerald-400 tracking-tight">
+              <div className="text-lg sm:text-xl font-extrabold font-mono text-[var(--status-income-text)] tracking-tight break-words">
                 +${formatMoney(equilibrium.totalInflow)}
               </div>
               <p className="text-[11px] text-[var(--text-secondary)] mt-0.5 font-medium">
@@ -343,13 +343,13 @@ export const MobileAnalyticsView: React.FC<MobileAnalyticsViewProps> = ({
           </div>
 
           {/* Total Outflow Box */}
-          <div className="p-3.5 rounded-2xl bg-[var(--bg-primary)]/70 border border-rose-500/20 flex flex-col justify-between">
+          <div className="p-3.5 rounded-2xl bg-[var(--bg-primary)]/70 border border-[var(--status-expense-border)] flex flex-col justify-between min-w-0">
             <div className="flex items-center gap-1 text-[11px] font-bold text-[var(--text-secondary)] uppercase tracking-wider mb-1">
-              <ArrowUpRight className="w-3.5 h-3.5 text-rose-400" />
+              <ArrowUpRight className="w-3.5 h-3.5 text-[var(--status-expense-text)] shrink-0" aria-hidden="true" />
               <span>Total Outflow</span>
             </div>
             <div>
-              <div className="text-lg sm:text-xl font-extrabold font-mono text-rose-400 tracking-tight">
+              <div className="text-lg sm:text-xl font-extrabold font-mono text-[var(--status-expense-text)] tracking-tight break-words">
                 -${formatMoney(equilibrium.totalOutflow)}
               </div>
               <p className="text-[11px] text-[var(--text-secondary)] mt-0.5 font-medium">

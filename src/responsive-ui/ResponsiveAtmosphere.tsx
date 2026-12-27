@@ -3,7 +3,7 @@ import { SKY_PALETTES } from './atmosphereService';
 import { useResponsiveUi } from './ResponsiveUiContext';
 
 export const ResponsiveAtmosphere: React.FC = () => {
-  const { isActive, timeOfDay, weather, config } = useResponsiveUi();
+  const { isActive, isReducedMotion, timeOfDay, weather, config } = useResponsiveUi();
   if (!isActive) return null;
 
   const palette = SKY_PALETTES[timeOfDay] || SKY_PALETTES.dusk;
@@ -12,7 +12,7 @@ export const ResponsiveAtmosphere: React.FC = () => {
   const isRain = (code >= 51 && code <= 67) || (code >= 80 && code <= 82) || code >= 95;
   const isSnow = (code >= 71 && code <= 77) || code === 85 || code === 86;
   const isStorm = code >= 95;
-  const fxEnabled = config.weatherEffects;
+  const fxEnabled = config.weatherEffects && !isReducedMotion;
 
   return (
     <div

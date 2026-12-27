@@ -15,6 +15,7 @@ import {
   getSkyPolarity,
   loadCachedWeather,
   loadResponsiveUiConfig,
+  prefersReducedMotion,
   reverseGeocodeLocation,
   saveResponsiveUiConfig,
 } from './atmosphereService';
@@ -23,6 +24,7 @@ import { applyResponsiveUiPalette } from '../styles/theme';
 
 interface ResponsiveUiContextValue {
   isActive: boolean;
+  isReducedMotion: boolean;
   config: ResponsiveUiConfig;
   weather: WeatherCondition;
   isRefreshingWeather: boolean;
@@ -67,6 +69,27 @@ export const ResponsiveUiProvider: React.FC<ResponsiveUiProviderProps> = ({
   const [isDetectingLocation, setIsDetectingLocation] = useState(false);
   const [locationError, setLocationError] = useState<string | null>(null);
   const [tickNow, setTickNow] = useState(() => new Date());
+  const [isReducedMotion, setIsReducedMotion] = useState<boolean>(() => prefersReducedMotion());
+
+  useEffect(() => {
+    if (typeof window === 'undefined' || typeof window.matchMedia !== 'function') return;
+    const mq = window.matchMedia('(prefers-reduced-motion: reduce)');
+    const handleChange = (e: MediaQueryListEvent) => setIsReducedMotion(e.matches);
+    setIsReducedMotion(mq.matches);
+    if (typeof mq.addEventListener === 'function') {
+      mq.addEventListener('change', handleChange);
+      return () => mq.removeEventListener('change', handleChange);
+    }
+    // Legacy Safari fallback
+    const legacyMq = mq as MediaQueryList & {
+      addListener?: (cb: (e: MediaQueryListEvent) => void) => void;
+      removeListener?: (cb: (e: MediaQueryListEvent) => void) => void;
+    };
+    if (typeof legacyMq.addListener === 'function') {
+      legacyMq.addListener(handleChange);
+      return () => legacyMq.removeListener?.(handleChange);
+    }
+  }, []);
 
   const configRef = useRef<ResponsiveUiConfig>(config);
   const isActiveRef = useRef<boolean>(isActive);
@@ -313,6 +336,7 @@ export const ResponsiveUiProvider: React.FC<ResponsiveUiProviderProps> = ({
   const value = useMemo<ResponsiveUiContextValue>(
     () => ({
       isActive,
+      isReducedMotion,
       config,
       weather,
       isRefreshingWeather,
@@ -331,6 +355,7 @@ export const ResponsiveUiProvider: React.FC<ResponsiveUiProviderProps> = ({
     }),
     [
       isActive,
+      isReducedMotion,
       config,
       weather,
       isRefreshingWeather,

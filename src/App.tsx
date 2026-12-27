@@ -1186,7 +1186,7 @@ export const App: React.FC = () => {
               className="apple-btn apple-btn-secondary text-xs sm:text-sm font-medium"
               title="Manage Categories"
             >
-              <Tag className="w-4 h-4 text-purple-400" />
+              <Tag className="w-4 h-4 text-[var(--status-accent-text)]" aria-hidden="true" />
               <span className="hidden md:inline">Categories</span>
             </button>
 
@@ -1208,7 +1208,7 @@ export const App: React.FC = () => {
               className="apple-btn apple-btn-secondary text-xs sm:text-sm font-medium"
               title="Export or Import JSON Data"
             >
-              <FileJson className="w-4 h-4 text-emerald-400" />
+              <FileJson className="w-4 h-4 text-[var(--status-income-text)]" aria-hidden="true" />
               <span className="hidden lg:inline">JSON & Backup</span>
             </button>
 
@@ -1217,13 +1217,13 @@ export const App: React.FC = () => {
               onClick={() => setIsSyncModalOpen(true)}
               className={`apple-btn text-xs sm:text-sm font-medium transition-all flex items-center gap-1.5 ${
                 syncStatus.state === 'synced'
-                  ? 'border-cyan-500/40 bg-cyan-500/10 text-cyan-400 hover:bg-cyan-500/20 shadow-sm'
+                  ? 'border-[var(--status-info-border)] bg-[var(--status-info-bg)] text-[var(--status-info-text)] shadow-sm'
                   : syncStatus.state === 'syncing'
-                  ? 'border-amber-500/40 bg-amber-500/10 text-amber-400 hover:bg-amber-500/20 animate-pulse'
+                  ? 'border-[var(--status-warning-border)] bg-[var(--status-warning-bg)] text-[var(--status-warning-text)]'
                   : syncStatus.state === 'offline'
-                  ? 'border-gray-500/40 bg-gray-500/10 text-gray-400'
+                  ? 'border-[var(--border)] bg-[var(--bg-hover)] text-[var(--text-secondary)]'
                   : syncStatus.state === 'error'
-                  ? 'border-rose-500/40 bg-rose-500/10 text-rose-400 hover:bg-rose-500/20'
+                  ? 'border-[var(--status-expense-border)] bg-[var(--status-expense-bg)] text-[var(--status-expense-text)]'
                   : 'apple-btn-secondary text-[var(--text-secondary)] hover:text-[var(--text-primary)]'
               }`}
               title={
@@ -1421,11 +1421,11 @@ export const App: React.FC = () => {
           <div className="apple-card p-4 relative overflow-hidden">
             <div className="flex items-center justify-between text-xs text-[var(--text-secondary)] mb-1.5">
               <span className="font-semibold uppercase tracking-wider text-[11px]">Total Income</span>
-              <div className="p-1.5 rounded-lg bg-emerald-500/10 text-emerald-400">
-                <TrendingUp className="w-3.5 h-3.5" />
+              <div className="p-1.5 rounded-lg bg-[var(--status-income-bg)] text-[var(--status-income-text)]">
+                <TrendingUp className="w-3.5 h-3.5" aria-hidden="true" />
               </div>
             </div>
-            <div className="text-xl sm:text-2xl font-bold text-emerald-400 font-mono">
+            <div className="text-xl sm:text-2xl font-bold text-[var(--status-income-text)] font-mono">
               +${metrics.totalIncome.toFixed(2)}
             </div>
             <p className="text-[11px] text-[var(--text-secondary)] mt-1">
@@ -1437,11 +1437,11 @@ export const App: React.FC = () => {
           <div className="apple-card p-4 relative overflow-hidden">
             <div className="flex items-center justify-between text-xs text-[var(--text-secondary)] mb-1.5">
               <span className="font-semibold uppercase tracking-wider text-[11px]">Total Expenses</span>
-              <div className="p-1.5 rounded-lg bg-rose-500/10 text-rose-400">
-                <TrendingDown className="w-3.5 h-3.5" />
+              <div className="p-1.5 rounded-lg bg-[var(--status-expense-bg)] text-[var(--status-expense-text)]">
+                <TrendingDown className="w-3.5 h-3.5" aria-hidden="true" />
               </div>
             </div>
-            <div className="text-xl sm:text-2xl font-bold text-rose-400 font-mono">
+            <div className="text-xl sm:text-2xl font-bold text-[var(--status-expense-text)] font-mono">
               -${metrics.totalExpense.toFixed(2)}
             </div>
             <p className="text-[11px] text-[var(--text-secondary)] mt-1">
@@ -1453,8 +1453,8 @@ export const App: React.FC = () => {
           <div className="apple-card p-4 relative overflow-hidden">
             <div className="flex items-center justify-between text-xs text-[var(--text-secondary)] mb-1.5">
               <span className="font-semibold uppercase tracking-wider text-[11px]">Paid via Bank</span>
-              <div className="p-1.5 rounded-lg bg-blue-500/10 text-blue-400">
-                <Landmark className="w-3.5 h-3.5" />
+              <div className="p-1.5 rounded-lg bg-[var(--status-info-bg)] text-[var(--status-info-text)]">
+                <Landmark className="w-3.5 h-3.5" aria-hidden="true" />
               </div>
             </div>
             <div className="text-xl sm:text-2xl font-bold text-[var(--text-primary)] font-mono">
@@ -1469,8 +1469,8 @@ export const App: React.FC = () => {
           <div className="apple-card p-4 relative overflow-hidden">
             <div className="flex items-center justify-between text-xs text-[var(--text-secondary)] mb-1.5">
               <span className="font-semibold uppercase tracking-wider text-[11px]">Paid via Forex</span>
-              <div className="p-1.5 rounded-lg bg-purple-500/10 text-purple-400">
-                <CreditCard className="w-3.5 h-3.5" />
+              <div className="p-1.5 rounded-lg bg-[var(--status-accent-bg)] text-[var(--status-accent-text)]">
+                <CreditCard className="w-3.5 h-3.5" aria-hidden="true" />
               </div>
             </div>
             <div className="text-xl sm:text-2xl font-bold text-[var(--text-primary)] font-mono">
@@ -1485,8 +1485,8 @@ export const App: React.FC = () => {
           <div className="apple-card p-4 relative overflow-hidden">
             <div className="flex items-center justify-between text-xs text-[var(--text-secondary)] mb-1.5">
               <span className="font-semibold uppercase tracking-wider text-[11px]">Cash & Transfers</span>
-              <div className="p-1.5 rounded-lg bg-emerald-500/10 text-emerald-400">
-                <ArrowRightLeft className="w-3.5 h-3.5" />
+              <div className="p-1.5 rounded-lg bg-[var(--status-income-bg)] text-[var(--status-income-text)]">
+                <ArrowRightLeft className="w-3.5 h-3.5" aria-hidden="true" />
               </div>
             </div>
             <div className="text-xl sm:text-2xl font-bold text-[var(--text-primary)] font-mono">
@@ -2258,8 +2258,8 @@ export const App: React.FC = () => {
                         </div>
                         <div className={`text-xs font-semibold font-mono px-2.5 py-0.5 rounded-full border shadow-xs ${
                           group.dayNet >= 0 
-                            ? 'bg-emerald-500/15 text-emerald-400 border-emerald-500/30'
-                            : 'bg-rose-500/15 text-rose-400 border-rose-500/30'
+                            ? 'bg-[var(--status-income-bg)] text-[var(--status-income-text)] border-[var(--status-income-border)]'
+                            : 'bg-[var(--status-expense-bg)] text-[var(--status-expense-text)] border-[var(--status-expense-border)]'
                         }`}>
                           Day Total: {group.dayNet >= 0 ? '+' : '-'}${Math.abs(group.dayNet).toFixed(2)}
                         </div>
@@ -2327,7 +2327,7 @@ export const App: React.FC = () => {
                                           top: `${topOffsetPercent}%` 
                                         }}
                                       >
-                                        {/* Connector bullet node on the vertical track with glowing circular node */}
+                                        {/* Connector bullet node on the vertical track */}
                                         <div 
                                           className="w-3 h-3 rounded-full border-2 border-[var(--bg-primary)] shadow-md -translate-x-1/2 shrink-0 transition-transform hover:scale-125 cursor-pointer relative"
                                           style={{ 
@@ -2335,12 +2335,7 @@ export const App: React.FC = () => {
                                             boxShadow: `0 0 8px ${banner.color}, 0 0 3px rgba(255, 255, 255, 0.7)`
                                           }}
                                           title={`Linked to: ${banner.name}`}
-                                        >
-                                          <div 
-                                            className="absolute inset-0 rounded-full animate-ping opacity-30" 
-                                            style={{ backgroundColor: banner.color }} 
-                                          />
-                                        </div>
+                                        />
                                         {/* Horizontal branch line connecting into the card */}
                                         <div 
                                           className="h-[2px] transition-all"
@@ -2425,16 +2420,16 @@ export const App: React.FC = () => {
                                             isCancelled 
                                               ? 'text-[var(--text-secondary)] line-through' 
                                               : tx.type === 'expense' 
-                                              ? 'text-rose-400' 
+                                              ? 'text-[var(--status-expense-text)]' 
                                               : tx.type === 'income' 
-                                              ? 'text-emerald-400' 
-                                              : 'text-purple-400'
+                                              ? 'text-[var(--status-income-text)]' 
+                                              : 'text-[var(--status-accent-text)]'
                                           }`}
                                         >
                                           {tx.type === 'income' ? '+' : tx.type === 'expense' ? '-' : ''}${tx.amount.toFixed(2)}
                                         </span>
                                         {tx.type === 'transfer' && tx.fee !== undefined && tx.fee > 0 && (
-                                          <div className={`text-[10px] font-semibold font-mono text-rose-400 ${
+                                          <div className={`text-[10px] font-semibold font-mono text-[var(--status-expense-text)] ${
                                             isCancelled ? 'line-through opacity-60' : ''
                                           }`}>
                                             -${tx.fee.toFixed(2)} fee
@@ -2727,8 +2722,9 @@ export const App: React.FC = () => {
       {/* Pending Folder Permission Prompt for Due Auto-Backup */}
       {pendingBackupPrompt && (
         <button
+          type="button"
           onClick={() => triggerAutoBackup(dataStateRef.current, autoBackupSettingsRef.current, true)}
-          className="fixed bottom-20 right-6 z-50 px-4 py-2.5 rounded-xl glass-panel border border-amber-500/50 text-xs font-semibold text-amber-300 flex items-center gap-2 shadow-2xl backdrop-blur-md hover:border-amber-400 transition-colors cursor-pointer"
+          className="fixed bottom-20 right-6 z-50 px-4 py-2.5 rounded-xl glass-panel border border-[var(--status-warning-border)] text-xs font-semibold text-[var(--status-warning-text)] flex items-center gap-2 shadow-2xl backdrop-blur-md transition-colors cursor-pointer"
         >
           <span>Auto-backup due — Click to authorize folder & save</span>
         </button>
@@ -2736,8 +2732,8 @@ export const App: React.FC = () => {
 
       {/* Toast Notification */}
       {toastMessage && (
-        <div className="rui-bubble fixed bottom-6 right-6 z-50 px-4 py-3 rounded-xl glass-panel border border-emerald-500/40 text-xs font-semibold text-emerald-400 flex items-center gap-2 shadow-2xl backdrop-blur-md">
-          <Check className="w-4 h-4 shrink-0" />
+        <div className="rui-bubble fixed bottom-6 right-6 z-50 px-4 py-3 rounded-xl glass-panel border border-[var(--status-income-border)] text-xs font-semibold text-[var(--status-income-text)] flex items-center gap-2 shadow-2xl backdrop-blur-md">
+          <Check className="w-4 h-4 shrink-0" aria-hidden="true" />
           <span>{toastMessage}</span>
         </div>
       )}

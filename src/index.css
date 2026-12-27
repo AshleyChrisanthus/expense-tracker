@@ -8,14 +8,19 @@
   --radius-lg: 16px;
   --radius: 12px;
   --radius-sm: 8px;
-  
+
   --shadow-sm: 0 1px 3px rgba(0, 0, 0, 0.08);
   --shadow-md: 0 4px 20px rgba(0, 0, 0, 0.12);
   --shadow-lg: 0 12px 40px rgba(0, 0, 0, 0.22);
   --shadow-glass: 0 8px 32px 0 rgba(0, 0, 0, 0.37);
   --transition: 0.2s cubic-bezier(0.16, 1, 0.3, 1);
 
-  /* Default Dark Mode */
+  /* Sticky chrome scroll-padding offsets (WCAG 2.2 SC 2.4.11 / Technique C43) */
+  --sticky-header-offset: 88px;
+  --fixed-bottom-nav-offset: 112px;
+  --focus-scroll-buffer: 16px;
+
+  /* Default Dark Mode (WCAG 2.2 AA verified, synced with movie-tv-tracker & App Directory) */
   --bg-primary: #0d0d0f;
   --bg-secondary: #1c1c1e;
   --bg-tertiary: #2c2c2e;
@@ -25,23 +30,52 @@
   --modal-bg: #1c1c1e;
   --modal-backdrop: rgba(0, 0, 0, 0.7);
   --input-bg: rgba(255, 255, 255, 0.05);
-  --input-border: #2c2c2e;
+  --input-border: #76767a;
   --input-focus: #0a84ff;
   --text-primary: #f5f5f7;
   --text-secondary: #a1a1a6;
-  --text-tertiary: #636366;
-  --border: #38383a;
+  --text-tertiary: #8e8e93;
+  --border: #7a7a80;
   --border-light: #2c2c2e;
   --accent: #0a84ff;
   --accent-hover: #409cff;
+  --accent-fg: #09090b;
+  --accent-text: #409cff;
   --accent-bg: rgba(10, 132, 255, 0.12);
+  --focus-ring: #60a5fa;
+  --focus-ring-offset: #0d0d0f;
+  --focus-ring-width: 2px;
   --tag-bg: rgba(10, 132, 255, 0.15);
-  --tag-text: #0a84ff;
+  --tag-text: #409cff;
   --danger: #ff453a;
   --danger-hover: #ff6961;
   --success: #30d158;
   --warning: #ffd60a;
-  --scrollbar-thumb: #3a3a3c;
+  --scrollbar-thumb: #48484a;
+
+  /* Semantic Status / Badge Tokens (Dark) */
+  --status-income-text: #6ee7b7;
+  --status-income-bg: rgba(16, 185, 129, 0.15);
+  --status-income-border: rgba(52, 211, 153, 0.34);
+  --status-expense-text: #fda4af;
+  --status-expense-bg: rgba(244, 63, 94, 0.15);
+  --status-expense-border: rgba(251, 113, 133, 0.34);
+  --status-warning-text: #fcd34d;
+  --status-warning-bg: rgba(245, 158, 11, 0.15);
+  --status-warning-border: rgba(251, 191, 36, 0.34);
+  --status-info-text: #7dd3fc;
+  --status-info-bg: rgba(14, 165, 233, 0.14);
+  --status-info-border: rgba(56, 189, 248, 0.32);
+  --status-accent-text: #d8b4fe;
+  --status-accent-bg: rgba(168, 85, 247, 0.16);
+  --status-accent-border: rgba(192, 132, 252, 0.34);
+}
+
+@media (min-width: 48rem) {
+  :root {
+    --sticky-header-offset: 136px;
+    --fixed-bottom-nav-offset: 88px;
+  }
 }
 
 [data-theme="dark"] {
@@ -59,23 +93,50 @@
   --modal-bg: #ffffff;
   --modal-backdrop: rgba(0, 0, 0, 0.45);
   --input-bg: rgba(0, 0, 0, 0.03);
-  --input-border: #e5e5ea;
+  --input-border: #76767a;
   --input-focus: #0071e3;
   --text-primary: #1d1d1f;
   --text-secondary: #6e6e73;
-  --text-tertiary: #aeaeb2;
-  --border: #d2d2d7;
+  --text-tertiary: #59595e;
+  --border: #76767c;
   --border-light: #e5e5ea;
   --accent: #0071e3;
   --accent-hover: #0077ed;
+  --accent-fg: #ffffff;
+  --accent-text: #0066cc;
   --accent-bg: rgba(0, 113, 227, 0.08);
+  --focus-ring: #005fcc;
+  --focus-ring-offset: #f5f5f7;
+  --focus-ring-width: 2px;
   --tag-bg: rgba(0, 113, 227, 0.1);
-  --tag-text: #0071e3;
-  --danger: #ff3b30;
-  --danger-hover: #d70015;
-  --success: #34c759;
+  --tag-text: #0066cc;
+  --danger: #d70015;
+  --danger-hover: #b30012;
+  --success: #15803d;
   --warning: #ff9500;
   --scrollbar-thumb: #d1d1d6;
+
+  /* Semantic Status / Badge Tokens (Light) */
+  --status-income-text: #047857;
+  --status-income-bg: rgba(5, 150, 105, 0.12);
+  --status-income-border: rgba(4, 120, 87, 0.32);
+  --status-expense-text: #be123c;
+  --status-expense-bg: rgba(225, 29, 72, 0.12);
+  --status-expense-border: rgba(190, 18, 60, 0.32);
+  --status-warning-text: #92400e;
+  --status-warning-bg: rgba(217, 119, 6, 0.14);
+  --status-warning-border: rgba(180, 83, 9, 0.34);
+  --status-info-text: #0369a1;
+  --status-info-bg: rgba(2, 132, 199, 0.12);
+  --status-info-border: rgba(3, 105, 161, 0.32);
+  --status-accent-text: #6b21a8;
+  --status-accent-bg: rgba(147, 51, 234, 0.12);
+  --status-accent-border: rgba(126, 34, 206, 0.32);
+}
+
+html {
+  scroll-padding-top: calc(var(--sticky-header-offset) + var(--focus-scroll-buffer) + env(safe-area-inset-top, 0px));
+  scroll-padding-bottom: calc(var(--fixed-bottom-nav-offset) + var(--focus-scroll-buffer) + env(safe-area-inset-bottom, 0px));
 }
 
 * {
@@ -91,6 +152,38 @@ body {
   min-height: 100vh;
   transition: background-color var(--transition), color var(--transition);
   -webkit-font-smoothing: antialiased;
+}
+
+/* Global Keyboard Focus-Visible Ring System (WCAG 2.2 SC 2.4.7 / 1.4.11 / C40 / C45) */
+@layer base {
+  a:focus-visible,
+  button:focus-visible,
+  input:focus-visible,
+  select:focus-visible,
+  textarea:focus-visible,
+  summary:focus-visible,
+  [tabindex]:not([tabindex="-1"]):focus-visible,
+  [role="button"]:focus-visible,
+  [role="tab"]:focus-visible,
+  [role="menuitem"]:focus-visible,
+  [role="switch"]:focus-visible {
+    outline: var(--focus-ring-width, 2px) solid var(--focus-ring, var(--accent));
+    outline-offset: 2px;
+    box-shadow: 0 0 0 4px color-mix(in srgb, var(--focus-ring, var(--accent)) 25%, transparent);
+  }
+
+  .focus-ring-within:has(:focus-visible) {
+    outline: var(--focus-ring-width, 2px) solid var(--focus-ring, var(--accent));
+    outline-offset: 2px;
+    box-shadow: 0 0 0 4px color-mix(in srgb, var(--focus-ring, var(--accent)) 25%, transparent);
+  }
+
+  .focus-ring-within input:focus-visible,
+  .focus-ring-within select:focus-visible,
+  .focus-ring-within textarea:focus-visible {
+    outline: none;
+    box-shadow: none;
+  }
 }
 
 /* Glassmorphism Surface Base */
@@ -154,7 +247,7 @@ body {
 
 .apple-btn-primary {
   background-color: var(--accent);
-  color: #ffffff;
+  color: var(--accent-fg);
 }
 .apple-btn-primary:hover {
   background-color: var(--accent-hover);
@@ -178,7 +271,7 @@ body {
 }
 .apple-btn-ghost:hover {
   background-color: var(--accent-bg);
-  color: var(--accent);
+  color: var(--accent-text, var(--accent));
 }
 
 /* Select & Option Styling for Dark & Light Mode */
@@ -204,7 +297,6 @@ select optgroup {
   color: var(--text-primary);
   padding: 8px 12px;
   font-size: 0.9rem;
-  outline: none;
   transition: all var(--transition);
   width: 100%;
 }
@@ -212,13 +304,130 @@ select optgroup {
   border-color: var(--accent);
   box-shadow: 0 0 0 3px color-mix(in srgb, var(--accent) 25%, transparent);
 }
+.apple-input:focus:not(:focus-visible) {
+  outline: none;
+}
 
-/* Input / Select with left icon: prevent overlap */
+/* Input / Select with left icon: fluid em spacing prevents overlap at 200% zoom (WCAG 2.2 SC 1.4.4 / C28) */
 .apple-input-with-icon,
 .apple-input.apple-input-with-icon,
 .apple-input.pl-9,
 .apple-input.pl-10 {
-  padding-left: 38px !important;
+  --input-icon-start: 2.35em;
+  padding-left: var(--input-icon-start);
+}
+
+/* Short-viewport modal un-fixing (WCAG 2.2 SC 1.4.10 / Technique C34) */
+@media (max-height: 420px) {
+  .modal-shell-backdrop {
+    align-items: flex-start;
+  }
+  .modal-shell-card {
+    max-height: none;
+    overflow-y: visible;
+  }
+}
+
+/* Forced Colors Mode Support (WCAG 2.2 SC 1.4.11 / SC 1.4.1) */
+@media (forced-colors: active) {
+  .glass-panel,
+  .glass-modal,
+  .glass-subtle,
+  .apple-card {
+    background-color: Canvas;
+    border: 1px solid CanvasText;
+    box-shadow: none;
+  }
+
+  a:focus-visible,
+  button:focus-visible,
+  input:focus-visible,
+  select:focus-visible,
+  textarea:focus-visible,
+  summary:focus-visible,
+  [tabindex]:not([tabindex="-1"]):focus-visible,
+  [role="button"]:focus-visible,
+  [role="tab"]:focus-visible,
+  [role="menuitem"]:focus-visible,
+  [role="switch"]:focus-visible,
+  .focus-ring-within:has(:focus-visible) {
+    outline: 2px solid Highlight;
+    outline-offset: 2px;
+    box-shadow: none;
+  }
+
+  [role="switch"] {
+    border: 2px solid ButtonText;
+    background-color: Canvas;
+  }
+
+  [role="switch"][aria-checked="true"] {
+    background-color: Highlight;
+    border-color: Highlight;
+  }
+
+  [role="switch"] [data-switch-thumb] {
+    background-color: ButtonText;
+    border: 2px solid Canvas;
+  }
+
+  [role="switch"][aria-checked="true"] [data-switch-thumb] {
+    background-color: HighlightText;
+    border: 2px solid HighlightText;
+  }
+
+  /* Scoped strictly to color-sample swatches so real hues stay visible */
+  .fc-swatch {
+    forced-color-adjust: none;
+    border: 1px solid ButtonText;
+  }
+
+  .fc-swatch[aria-pressed="true"] {
+    outline: 2px solid Highlight;
+    outline-offset: 2px;
+  }
+
+  [data-nav-tab][aria-current="page"] {
+    color: Highlight;
+    border-bottom: 2px solid Highlight;
+  }
+
+  [data-nav-tab][aria-current="page"] [data-nav-indicator] {
+    background-color: Highlight;
+  }
+
+  [data-filter-pill][aria-pressed="true"] {
+    background-color: Highlight;
+    color: HighlightText;
+    border: 2px solid Highlight;
+  }
+}
+
+/* Reduced Motion Guard (WCAG 2.2 SC 2.2.2 / SC 2.3.3 / Technique C39) */
+@media (prefers-reduced-motion: reduce) {
+  html {
+    scroll-behavior: auto;
+  }
+
+  :root {
+    --transition: 0.01ms;
+  }
+
+  .apple-card,
+  .apple-card-interactive:hover,
+  .apple-btn,
+  .apple-btn-primary:hover,
+  .apple-input {
+    transition-duration: 0.01ms !important;
+    transform: none !important;
+  }
+
+  .animate-fade-in,
+  .animate-scale-up,
+  .animate-pulse,
+  .animate-ping {
+    animation: none !important;
+  }
 }
 
 /* Scrollbar styling */

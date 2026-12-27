@@ -32,8 +32,8 @@ export const VaultFlowSummary: React.FC<VaultFlowSummaryProps> = ({
           <span>VAULT FLOW SUMMARY</span>
         </div>
 
-        <div className="inline-flex items-center gap-1.5 px-2 py-0.5 rounded-full bg-emerald-500/10 border border-emerald-500/20 text-[10px] font-semibold text-emerald-400">
-          <span className="w-1.5 h-1.5 rounded-full bg-emerald-500 animate-pulse" />
+        <div className="inline-flex items-center gap-1.5 px-2 py-0.5 rounded-full bg-[var(--status-income-bg)] border border-[var(--status-income-border)] text-[10px] font-semibold text-[var(--status-income-text)]">
+          <span className="w-1.5 h-1.5 rounded-full bg-[var(--status-income-text)]" aria-hidden="true" />
           <span>{syncState === 'synced' ? 'Local Sync Live' : syncState === 'syncing' ? 'Syncing...' : 'Local Vault'}</span>
         </div>
       </div>
@@ -46,12 +46,12 @@ export const VaultFlowSummary: React.FC<VaultFlowSummaryProps> = ({
             <span className="text-[11px] font-semibold text-[var(--text-secondary)] uppercase tracking-wider">
               Total Income
             </span>
-            <div className="w-6 h-6 rounded-lg bg-emerald-500/15 text-emerald-400 flex items-center justify-center shrink-0">
-              <ArrowUpRight className="w-3.5 h-3.5" />
+            <div className="w-6 h-6 rounded-lg bg-[var(--status-income-bg)] text-[var(--status-income-text)] flex items-center justify-center shrink-0">
+              <ArrowUpRight className="w-3.5 h-3.5" aria-hidden="true" />
             </div>
           </div>
           <div>
-            <div className="text-lg sm:text-xl font-bold font-mono text-emerald-400 tracking-tight">
+            <div className="text-lg sm:text-xl font-bold font-mono text-[var(--status-income-text)] tracking-tight">
               +${formatAmount(totalIncome)}
             </div>
             <p className="text-[11px] text-[var(--text-secondary)] mt-0.5 font-medium">
@@ -66,12 +66,12 @@ export const VaultFlowSummary: React.FC<VaultFlowSummaryProps> = ({
             <span className="text-[11px] font-semibold text-[var(--text-secondary)] uppercase tracking-wider">
               Total Expenses
             </span>
-            <div className="w-6 h-6 rounded-lg bg-rose-500/15 text-rose-400 flex items-center justify-center shrink-0">
-              <ArrowDownLeft className="w-3.5 h-3.5" />
+            <div className="w-6 h-6 rounded-lg bg-[var(--status-expense-bg)] text-[var(--status-expense-text)] flex items-center justify-center shrink-0">
+              <ArrowDownLeft className="w-3.5 h-3.5" aria-hidden="true" />
             </div>
           </div>
           <div>
-            <div className="text-lg sm:text-xl font-bold font-mono text-rose-400 tracking-tight">
+            <div className="text-lg sm:text-xl font-bold font-mono text-[var(--status-expense-text)] tracking-tight">
               -${formatAmount(totalExpense)}
             </div>
             <p className="text-[11px] text-[var(--text-secondary)] mt-0.5 font-medium">

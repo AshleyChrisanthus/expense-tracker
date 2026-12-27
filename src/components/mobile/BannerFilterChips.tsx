@@ -27,13 +27,13 @@ export const BannerFilterChips: React.FC<BannerFilterChipsProps> = ({
         onClick={() => onSelectBanner('all')}
         className={`px-3 py-1.5 rounded-full text-xs font-semibold flex items-center gap-1.5 transition-all shrink-0 cursor-pointer ${
           selectedBannerFilter === 'all'
-            ? 'bg-sky-500 text-white shadow-md shadow-sky-500/25 ring-1 ring-sky-400'
+            ? 'bg-[var(--accent)] text-[var(--accent-fg)] shadow-md ring-1 ring-[var(--accent)]'
             : 'glass-subtle text-[var(--text-secondary)] hover:text-[var(--text-primary)] hover:border-[var(--text-secondary)]/40'
         }`}
       >
         <span>All Banners</span>
         <span className={`text-[11px] font-mono px-1 rounded-full ${
-          selectedBannerFilter === 'all' ? 'bg-white/20 text-white' : 'opacity-70'
+          selectedBannerFilter === 'all' ? 'bg-black/15 text-[var(--accent-fg)]' : 'opacity-70'
         }`}>
           {totalCount}
         </span>

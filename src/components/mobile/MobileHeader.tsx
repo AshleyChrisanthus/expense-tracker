@@ -37,10 +37,7 @@ export const MobileHeader: React.FC<MobileHeaderProps> = ({
       <div className="flex items-center justify-between gap-3">
         {/* Left: Glowing status dot + View Title + Subtitle */}
         <div className="flex items-center gap-2.5 min-w-0">
-          <div className="relative flex h-3 w-3 shrink-0 items-center justify-center">
-            {syncStatus.state !== 'offline' && (
-              <span className={`animate-ping absolute inline-flex h-full w-full rounded-full opacity-75 ${status.ping}`} />
-            )}
+          <div className="relative flex h-3 w-3 shrink-0 items-center justify-center" aria-hidden="true">
             <span className={`relative inline-flex rounded-full h-2.5 w-2.5 ${status.dot} shadow-xs shadow-current`} />
           </div>
 

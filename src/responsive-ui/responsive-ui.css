@@ -223,3 +223,46 @@ html[data-mode="responsive-ui"] .apple-input {
   -ms-overflow-style: none;
   scrollbar-width: none;
 }
+
+/* Forced Colors Mode Support for Responsive UI Surfaces (WCAG 2.2 SC 1.4.11) */
+@media (forced-colors: active) {
+  html[data-mode="responsive-ui"] .rui-card,
+  html[data-mode="responsive-ui"] .rui-pill,
+  html[data-mode="responsive-ui"] .rui-sheet,
+  html[data-mode="responsive-ui"] .rui-bubble {
+    background: Canvas;
+    background-color: Canvas;
+    color: CanvasText;
+    border: 1px solid CanvasText;
+    box-shadow: none;
+  }
+
+  html[data-mode="responsive-ui"] .rui-pill:focus-visible,
+  html[data-mode="responsive-ui"] .rui-sheet button:focus-visible {
+    outline: 2px solid Highlight;
+    outline-offset: 2px;
+    box-shadow: none;
+  }
+}
+
+/* Reduced Motion Guard for Atmospheric Weather Effects (WCAG 2.2 SC 2.2.2 / C39) */
+@media (prefers-reduced-motion: reduce) {
+  .rui-animate-rain,
+  .rui-animate-snow,
+  .rui-animate-cloud-drift,
+  .rui-animate-star {
+    animation: none !important;
+  }
+
+  .rui-animate-fade-in {
+    animation-duration: 0.01ms !important;
+  }
+
+  html[data-mode="responsive-ui"] .rui-pill,
+  html[data-mode="responsive-ui"] .rui-pill:hover,
+  html[data-mode="responsive-ui"] .rui-pill:active,
+  html[data-mode="responsive-ui"] .apple-card-interactive:hover {
+    transition-duration: 0.01ms !important;
+    transform: none !important;
+  }
+}
