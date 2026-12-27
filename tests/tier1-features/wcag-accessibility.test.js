@@ -313,4 +313,33 @@ describe('Tier 1: WCAG 2.2 Accessibility & Contrast Regression Suite', () => {
     assert.equal(document.documentElement.style.getPropertyValue('--accent-fg'), '#09090b');
     assert.ok(contrastRatio('#09090b', '#38bdf8') >= 4.5);
   });
+
+  it('portals ModalDialog outside inert #app-shell-root and guards ancestor inertness', () => {
+    const modalSrc = read('src/components/ui/ModalDialog.tsx');
+    assert.ok(
+      modalSrc.includes('createPortal(modalNode, document.body)'),
+      'ModalDialog.tsx must portal modalNode into document.body'
+    );
+
+    const trapSrc = read('src/hooks/useFocusTrap.ts');
+    assert.ok(
+      trapSrc.includes('!shellRoot.contains(containerEl)'),
+      'useFocusTrap.ts must guard against marking an ancestor of containerEl inert'
+    );
+    assert.ok(
+      trapSrc.includes('!previousTop.containerEl.contains(containerEl)'),
+      'useFocusTrap.ts must guard against marking a nested modal parent inert'
+    );
+
+    const appSrc = read('src/App.tsx');
+    const bottomNavIdx = appSrc.indexOf('<BottomNavBar');
+    const filterSheetIdx = appSrc.indexOf('<FilterSheetModal');
+    const repeatModalIdx = appSrc.indexOf('<RepeatDateModal');
+    assert.ok(bottomNavIdx > 0 && filterSheetIdx > bottomNavIdx && repeatModalIdx > filterSheetIdx);
+    const between = appSrc.slice(bottomNavIdx, filterSheetIdx);
+    assert.ok(
+      between.includes('</div>'),
+      '#app-shell-root must close before <FilterSheetModal and other modals in src/App.tsx'
+    );
+  });
 });

@@ -184,9 +184,13 @@ export function useFocusTrap<T extends HTMLElement = HTMLDivElement>({
 
     if (modalStack.length > 0) {
       const previousTop = modalStack[modalStack.length - 1];
-      setElementInert(previousTop.containerEl, true);
+      if (!previousTop.containerEl.contains(containerEl)) {
+        setElementInert(previousTop.containerEl, true);
+      }
     } else {
-      setElementInert(shellRoot, true);
+      if (shellRoot && !shellRoot.contains(containerEl)) {
+        setElementInert(shellRoot, true);
+      }
       if (document.body) {
         document.body.style.overflow = 'hidden';
       }

@@ -2668,6 +2668,7 @@ export const App: React.FC = () => {
     recurringDueCount={upcomingRecurring.filter(r => r.dueInfo?.isDueToday || r.dueInfo?.isOverdue).length}
     isVisible={isBottomNavVisible}
   />
+        </div>
 
   {/* Filter Bottom-Sheet Drawer */}
   <FilterSheetModal
@@ -2793,7 +2794,6 @@ export const App: React.FC = () => {
           <span>{toastMessage}</span>
         </div>
       )}
-      </div>
       </ResponsiveUiProvider>
     </LiveAnnouncerProvider>
   );

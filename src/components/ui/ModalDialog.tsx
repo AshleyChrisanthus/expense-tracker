@@ -1,4 +1,5 @@
 import React, { useId } from 'react';
+import { createPortal } from 'react-dom';
 import { X } from 'lucide-react';
 import { useFocusTrap } from '../../hooks/useFocusTrap';
 
@@ -74,7 +75,7 @@ export const ModalDialog: React.FC<ModalDialogProps> = ({
       ? 'apple-card rounded-2xl border border-[var(--border-light)]'
       : 'rounded-t-[28px] sm:rounded-2xl bg-[var(--modal-bg)] border-t sm:border border-[var(--border-light)]';
 
-  return (
+  const modalNode = (
     <div
       className={`fixed inset-0 z-50 flex justify-center backdrop-blur-sm overflow-y-auto modal-shell-backdrop animate-fade-in ${defaultBackdropLayout} ${backdropClassName}`}
       onClick={closeOnBackdropClick ? onClose : undefined}
@@ -137,4 +138,8 @@ export const ModalDialog: React.FC<ModalDialogProps> = ({
       </div>
     </div>
   );
+
+  return typeof document !== 'undefined' && document.body
+    ? createPortal(modalNode, document.body)
+    : modalNode;
 };
