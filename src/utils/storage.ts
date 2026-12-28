@@ -1,7 +1,7 @@
 import { PaymentMode, Transaction, ExpenseDataState, Banner } from '../types/expense';
 import { getLocalDateString } from './timezone';
 
-const STORAGE_KEY = 'expense_tracker_state_v2';
+export const STORAGE_KEY = 'expense_tracker_state_v2';
 
 // No prepopulated banners: users create their own (or restore them from a backup)
 export const DEFAULT_BANNERS: Banner[] = [];
@@ -81,6 +81,32 @@ export function loadExpenseData(): ExpenseDataState {
   };
   saveExpenseData(defaultState);
   return defaultState;
+}
+
+export function readLegacyExpenseData(): ExpenseDataState | null {
+  try {
+    if (typeof localStorage === 'undefined') return null;
+    const raw = localStorage.getItem(STORAGE_KEY);
+    if (!raw) return null;
+    const parsed = JSON.parse(raw);
+    if (parsed && Array.isArray(parsed.transactions) && Array.isArray(parsed.paymentModes)) {
+      return parsed as ExpenseDataState;
+    }
+  } catch (e) {
+    console.error('Failed to read legacy expense state from localStorage:', e);
+  }
+  return null;
+}
+
+export function clearLegacyExpenseData(): void {
+  try {
+    if (typeof localStorage === 'undefined') return;
+    localStorage.removeItem('expense_tracker_state_v1');
+    localStorage.removeItem(STORAGE_KEY);
+    localStorage.removeItem('expense_data_version');
+  } catch (e) {
+    console.error('Failed to clear legacy expense state from localStorage:', e);
+  }
 }
 
 export function saveExpenseData(state: ExpenseDataState): void {

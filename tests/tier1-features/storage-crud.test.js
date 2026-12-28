@@ -1,6 +1,8 @@
 import { describe, it, beforeEach } from 'node:test';
 import assert from 'node:assert/strict';
-import { getDbModule, resetDatabase } from '../helpers/setup.js';
+import fs from 'node:fs';
+import path from 'node:path';
+import { getDbModule, getStorageModule, resetDatabase } from '../helpers/setup.js';
 import { 
   mockExpense, 
   mockIncome, 
@@ -174,5 +176,113 @@ describe('Tier 1: Dexie Storage & Schema CRUD Operations', () => {
     assert.equal(txs.length, 2);
     assert.ok(await dbModule.db.transactions.get('existing-tx'));
     assert.ok(await dbModule.db.transactions.get(mockIncome.id));
+  });
+
+  it('should batch initDatabase and getAllData into minimal IndexedDB transactions', async () => {
+    const proto = globalThis.IDBDatabase?.prototype;
+    assert.ok(proto && typeof proto.transaction === 'function', 'IDBDatabase.prototype.transaction must exist');
+
+    const recorded = [];
+    const origTransaction = proto.transaction;
+    proto.transaction = function (...args) {
+      const mode = args[1] || 'readonly';
+      if (mode !== 'versionchange') {
+        recorded.push(mode === 'readwrite' ? 'rw' : 'r');
+      }
+      return origTransaction.apply(this, args);
+    };
+
+    try {
+      // Reopen DB while spy is installed because Dexie caches the transaction fn on open()
+      dbModule.db.close();
+      await dbModule.db.open();
+
+      // Fresh install (empty DB): 1 readonly + 1 batched readwrite for default modes/categories
+      recorded.length = 0;
+      await dbModule.db.initDatabase();
+      assert.deepEqual(recorded, ['r', 'rw'], 'Fresh initDatabase must use 1 readonly + 1 batched readwrite transaction');
+
+      // Returning user (0 custom banners, DEFAULT_BANNERS is empty): 1 readonly and 0 readwrite
+      recorded.length = 0;
+      const returning = await dbModule.db.initDatabase();
+      assert.equal(returning.banners.length, 0);
+      assert.deepEqual(recorded, ['r'], 'Returning-user initDatabase must use exactly 1 readonly and 0 readwrite transactions');
+
+      // getAllData: 1 readonly and 0 readwrite
+      recorded.length = 0;
+      const allData = await dbModule.db.getAllData();
+      assert.ok(allData.paymentModes.length >= 3);
+      assert.deepEqual(recorded, ['r'], 'getAllData must use exactly 1 readonly transaction');
+    } finally {
+      proto.transaction = origTransaction;
+      dbModule.db.close();
+      await dbModule.db.open();
+    }
+  });
+
+  it('should handle deleteBanner edge cases (empty match, multi-banner, untouched rows)', async () => {
+    await dbModule.db.saveBanners(mockBanners);
+    const txMulti = { ...mockExpense, id: 'tx-b-multi', bannerIds: ['banner-personal', 'banner-holiday'], updatedAt: 100 };
+    const txUntouched = { ...mockExpense, id: 'tx-b-other', bannerIds: ['banner-work'], updatedAt: 100 };
+    await dbModule.db.bulkAddTransactions([txMulti, txUntouched]);
+
+    // Deleting unused banner leaves all rows untouched
+    await dbModule.db.deleteBanner('banner-nonexistent');
+    assert.equal((await dbModule.db.transactions.get('tx-b-multi')).updatedAt, 100);
+    assert.equal((await dbModule.db.transactions.get('tx-b-other')).updatedAt, 100);
+
+    // Deleting shared banner updates only matching row
+    await dbModule.db.deleteBanner('banner-holiday');
+    const afterMulti = await dbModule.db.transactions.get('tx-b-multi');
+    const afterOther = await dbModule.db.transactions.get('tx-b-other');
+    assert.deepEqual(afterMulti.bannerIds, ['banner-personal']);
+    assert.ok(afterMulti.updatedAt > 100);
+    assert.deepEqual(afterOther.bannerIds, ['banner-work']);
+    assert.equal(afterOther.updatedAt, 100);
+  });
+
+  it('should no-op renameCategory when oldName equals newName and batch multi-row renames', async () => {
+    await dbModule.db.saveCategories(mockCategories);
+    const tx1 = { ...mockExpense, id: 'tx-rn-1', category: 'Food', updatedAt: 100 };
+    const tx2 = { ...mockExpense, id: 'tx-rn-2', category: 'Food', updatedAt: 100 };
+    const tx3 = { ...mockExpense, id: 'tx-rn-3', category: 'Groceries', updatedAt: 100 };
+    await dbModule.db.bulkAddTransactions([tx1, tx2, tx3]);
+
+    // Same-name rename must not touch rows
+    await dbModule.db.renameCategory('Food', 'Food');
+    assert.equal((await dbModule.db.transactions.get('tx-rn-1')).updatedAt, 100);
+
+    // Real rename updates only matching rows
+    await dbModule.db.renameCategory('Food', 'Dining Out');
+    assert.equal((await dbModule.db.transactions.get('tx-rn-1')).category, 'Dining Out');
+    assert.equal((await dbModule.db.transactions.get('tx-rn-2')).category, 'Dining Out');
+    assert.equal((await dbModule.db.transactions.get('tx-rn-3')).category, 'Groceries');
+    assert.equal((await dbModule.db.transactions.get('tx-rn-3')).updatedAt, 100);
+  });
+
+  it('should support one-time legacy localStorage read/clear and remove synchronous saves from App.tsx', async () => {
+    const storageModule = await getStorageModule();
+    localStorage.setItem(
+      storageModule.STORAGE_KEY,
+      JSON.stringify({
+        version: 2,
+        paymentModes: mockPaymentModes,
+        transactions: [mockExpense],
+        categories: ['Groceries'],
+        banners: []
+      })
+    );
+
+    const legacy = storageModule.readLegacyExpenseData();
+    assert.ok(legacy);
+    assert.equal(legacy.transactions.length, 1);
+
+    storageModule.clearLegacyExpenseData();
+    assert.equal(localStorage.getItem(storageModule.STORAGE_KEY), null);
+    assert.equal(storageModule.readLegacyExpenseData(), null);
+
+    const appSrc = fs.readFileSync(path.resolve(process.cwd(), 'src/App.tsx'), 'utf8');
+    assert.equal(appSrc.includes('saveExpenseData('), false, 'App.tsx must not call saveExpenseData');
+    assert.equal(appSrc.includes('loadExpenseData('), false, 'App.tsx must not call loadExpenseData synchronously');
   });
 });

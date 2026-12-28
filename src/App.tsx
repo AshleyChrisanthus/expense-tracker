@@ -59,7 +59,13 @@ import { IconButton } from './components/ui/IconButton';
 import { ColorDot } from './components/ui/ColorSwatchPicker';
 import { useMediaQuery } from './hooks/useMediaQuery';
 import { Transaction, PaymentMode, ExpenseDataState, Banner } from './types/expense';
-import { loadExpenseData, saveExpenseData, DEFAULT_BANNERS } from './utils/storage';
+import {
+  DEFAULT_PAYMENT_MODES,
+  DEFAULT_CATEGORIES,
+  DEFAULT_BANNERS,
+  readLegacyExpenseData,
+  clearLegacyExpenseData
+} from './utils/storage';
 import { TransactionModal } from './components/TransactionModal';
 import { RepeatDateModal } from './components/RepeatDateModal';
 import { PaymentModesModal } from './components/PaymentModesModal';
@@ -116,8 +122,16 @@ export const App: React.FC = () => {
   const [currentMode, setCurrentMode] = useState<ThemeMode>(() => getStoredThemeMode());
   const [isThemeModalOpen, setIsThemeModalOpen] = useState(false);
 
-  // App data state (stored in Dexie IndexedDB + localStorage sync)
-  const [dataState, setDataState] = useState<ExpenseDataState>(() => loadExpenseData());
+  // App data state (Dexie IndexedDB is the sole primary store)
+  const [dataState, setDataState] = useState<ExpenseDataState>(() => ({
+    version: 2,
+    transactions: [],
+    paymentModes: DEFAULT_PAYMENT_MODES,
+    categories: DEFAULT_CATEGORIES,
+    banners: DEFAULT_BANNERS
+  }));
+  const [isHydrating, setIsHydrating] = useState(true);
+  const [storageError, setStorageError] = useState<string | null>(null);
 
   // Modal states
   const [isTxModalOpen, setIsTxModalOpen] = useState(false);
@@ -308,6 +322,7 @@ export const App: React.FC = () => {
   }, []);
 
   useEffect(() => {
+    if (isHydrating) return;
     const checkSchedule = () => {
       const currentSettings = autoBackupSettingsRef.current;
       if (isScheduledBackupDue(currentSettings, new Date())) {
@@ -330,7 +345,7 @@ export const App: React.FC = () => {
       window.removeEventListener('focus', checkSchedule);
       document.removeEventListener('visibilitychange', onFocusOrVisible);
     };
-  }, [autoBackupSettings.scheduledEnabled, autoBackupSettings.scheduleFrequency, autoBackupSettings.scheduleTime, autoBackupSettings.scheduleWeeklyDay, autoBackupSettings.customIntervalValue, autoBackupSettings.customIntervalUnit, triggerAutoBackup]);
+  }, [isHydrating, autoBackupSettings.scheduledEnabled, autoBackupSettings.scheduleFrequency, autoBackupSettings.scheduleTime, autoBackupSettings.scheduleWeeklyDay, autoBackupSettings.customIntervalValue, autoBackupSettings.customIntervalUnit, triggerAutoBackup]);
 
   useEffect(() => {
     const unsubStatus = syncManager.onStatusChange((s) => {
@@ -354,32 +369,54 @@ export const App: React.FC = () => {
     };
   }, []);
 
-  // Load from Dexie on mount and perform initial sync
+  // Load from Dexie on mount (with one-time legacy localStorage migration) and perform initial sync
   useEffect(() => {
-    db.initDatabase().then(initResult => {
-      const initial = {
-        version: 1,
-        transactions: initResult.transactions,
-        paymentModes: initResult.paymentModes,
-        categories: initResult.categories,
-        banners: (initResult.banners && initResult.banners.length > 0) ? initResult.banners : DEFAULT_BANNERS
-      };
-      setDataState(initial);
+    let cancelled = false;
+    (async () => {
+      try {
+        const initResult = await db.initDatabase();
+        let initial: ExpenseDataState = {
+          version: 1,
+          transactions: initResult.transactions,
+          paymentModes: initResult.paymentModes,
+          categories: initResult.categories,
+          banners: (initResult.banners && initResult.banners.length > 0) ? initResult.banners : DEFAULT_BANNERS
+        };
 
-      if (syncManager.isConfigured()) {
-        syncManager.syncNow().catch((err) => {
-          console.warn('[Sync] Initial auto-sync error:', err);
-        });
+        if (initial.transactions.length === 0) {
+          const legacy = readLegacyExpenseData();
+          if (legacy) {
+            if (legacy.transactions.length > 0 || (legacy.banners && legacy.banners.length > 0)) {
+              const migrated = await db.importData(legacy, 'replace');
+              initial = migrated;
+            }
+            clearLegacyExpenseData();
+          }
+        }
+
+        if (cancelled) return;
+        dataStateRef.current = initial;
+        setDataState(initial);
+        setStorageError(null);
+        setIsHydrating(false);
+
+        if (syncManager.isConfigured()) {
+          syncManager.syncNow().catch((err) => {
+            console.warn('[Sync] Initial auto-sync error:', err);
+          });
+        }
+      } catch (err) {
+        console.warn('Dexie IndexedDB initialization failed:', err);
+        if (cancelled) return;
+        setStorageError('Local database (IndexedDB) could not be initialized. Check browser storage permissions or private-browsing restrictions.');
+        setIsHydrating(false);
       }
-    }).catch(err => {
-      console.warn('Dexie IndexedDB initialization fallback:', err);
-    });
-  }, []);
+    })();
 
-  // Save changes to localStorage cache
-  useEffect(() => {
-    saveExpenseData(dataState);
-  }, [dataState]);
+    return () => {
+      cancelled = true;
+    };
+  }, []);
 
   // Handle Theme Toggle / Select
   const handleToggleTheme = () => {
@@ -756,24 +793,27 @@ export const App: React.FC = () => {
     if (selectedTxIds.size === 0) return;
 
     const bannerObj = (dataState.banners || []).find(b => b.id === bannerId);
+    const now = Date.now();
+    const changedTxs: Transaction[] = [];
     const updatedTransactions = dataState.transactions.map(tx => {
       if (selectedTxIds.has(tx.id)) {
         const existingBanners = tx.bannerIds || [];
         if (!existingBanners.includes(bannerId)) {
-          return {
+          const updated: Transaction = {
             ...tx,
-            bannerIds: [...existingBanners, bannerId]
+            bannerIds: [...existingBanners, bannerId],
+            updatedAt: now
           };
+          changedTxs.push(updated);
+          return updated;
         }
       }
       return tx;
     });
 
     try {
-      for (const tx of updatedTransactions) {
-        if (selectedTxIds.has(tx.id)) {
-          await db.putTransaction(tx);
-        }
+      if (changedTxs.length > 0) {
+        await db.transactions.bulkPut(changedTxs);
       }
     } catch (e) {
       console.error('Dexie batch assign banner failed:', e);
@@ -795,22 +835,24 @@ export const App: React.FC = () => {
     if (selectedTxIds.size === 0) return;
 
     const bannerObj = (dataState.banners || []).find(b => b.id === bannerId);
+    const now = Date.now();
+    const changedTxs: Transaction[] = [];
     const updatedTransactions = dataState.transactions.map(tx => {
-      if (selectedTxIds.has(tx.id) && tx.bannerIds) {
-        return {
+      if (selectedTxIds.has(tx.id) && tx.bannerIds && tx.bannerIds.includes(bannerId)) {
+        const updated: Transaction = {
           ...tx,
           bannerIds: tx.bannerIds.filter(id => id !== bannerId),
-          updatedAt: Date.now()
+          updatedAt: now
         };
+        changedTxs.push(updated);
+        return updated;
       }
       return tx;
     });
 
     try {
-      for (const tx of updatedTransactions) {
-        if (selectedTxIds.has(tx.id)) {
-          await db.putTransaction(tx);
-        }
+      if (changedTxs.length > 0) {
+        await db.transactions.bulkPut(changedTxs);
       }
     } catch (e) {
       console.error('Dexie batch remove banner failed:', e);
@@ -1319,7 +1361,28 @@ export const App: React.FC = () => {
           {/* Main Container */}
           <main id="main-content" tabIndex={-1} className="max-w-6xl mx-auto px-4 sm:px-8 pt-4 sm:pt-6 space-y-5 sm:space-y-6">
         <ResponsiveAmbientBanner />
-        {mobileTab === 'accounts' ? (
+        {storageError && (
+          <div
+            role="alert"
+            className="rounded-2xl px-4 py-3 border border-[var(--status-expense-border)] bg-[var(--status-expense-bg)] text-[var(--status-expense-text)] text-xs font-medium flex items-center justify-between gap-3"
+          >
+            <span>{storageError}</span>
+          </div>
+        )}
+        {isHydrating ? (
+          <div className="space-y-4 py-4" aria-busy="true" aria-label="Loading expense ledger">
+            <div className="grid grid-cols-2 lg:grid-cols-5 gap-3.5">
+              {[0, 1, 2, 3, 4].map(i => (
+                <div key={i} className="h-20 rounded-2xl bg-[var(--bg-secondary)] border border-[var(--border-light)]" />
+              ))}
+            </div>
+            <div className="space-y-3">
+              {[0, 1, 2, 3].map(i => (
+                <div key={i} className="h-24 rounded-2xl bg-[var(--bg-secondary)] border border-[var(--border-light)]" />
+              ))}
+            </div>
+          </div>
+        ) : mobileTab === 'accounts' ? (
           <AccountsView
             paymentModes={dataState.paymentModes}
             transactions={dataState.transactions}

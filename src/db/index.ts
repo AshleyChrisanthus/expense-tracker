@@ -44,58 +44,90 @@ export class ExpenseDB extends Dexie {
     });
   }
 
-  // Prepopulate default settings on fresh installation
+  // Prepopulate default settings on fresh installation using 1 readonly tx (+ 1 readwrite tx only when seeding is needed)
   async initDatabase(): Promise<{
     transactions: Transaction[];
     paymentModes: PaymentMode[];
     categories: string[];
     banners: Banner[];
   }> {
-    const txCount = await this.transactions.count();
-    const modeCount = await this.paymentModes.count();
-    const bannerCount = await this.banners.count();
-    const catCount = await this.categories.count();
+    const [transactions, paymentModes, catItems, banners] = await this.transaction(
+      'r',
+      this.transactions,
+      this.paymentModes,
+      this.categories,
+      this.banners,
+      () =>
+        Promise.all([
+          this.transactions.orderBy('date').reverse().toArray(),
+          this.paymentModes.toArray(),
+          this.categories.toArray(),
+          this.banners.toArray()
+        ])
+    );
 
-    if (modeCount === 0) {
-      await this.paymentModes.bulkPut(DEFAULT_PAYMENT_MODES);
-    }
-    if (catCount === 0) {
-      await this.categories.bulkPut(DEFAULT_CATEGORIES.map(c => ({ id: c, name: c })));
-    }
-    if (bannerCount === 0) {
-      await this.banners.bulkPut(DEFAULT_BANNERS);
-    }
-    if (txCount === 0 && INITIAL_TRANSACTIONS.length > 0) {
-      await this.transactions.bulkPut(INITIAL_TRANSACTIONS);
-    }
+    const needModes = paymentModes.length === 0 && DEFAULT_PAYMENT_MODES.length > 0;
+    const needCats = catItems.length === 0 && DEFAULT_CATEGORIES.length > 0;
+    const needBanners = banners.length === 0 && DEFAULT_BANNERS.length > 0;
+    const needTxs = transactions.length === 0 && INITIAL_TRANSACTIONS.length > 0;
 
-    const transactions = await this.transactions.orderBy('date').reverse().toArray();
-    const paymentModes = await this.paymentModes.toArray();
-    const catItems = await this.categories.toArray();
-    const categories = catItems.length > 0 ? catItems.map(c => c.name) : DEFAULT_CATEGORIES;
-    const banners = await this.banners.toArray();
-    const finalBanners = (banners && banners.length > 0) ? banners : DEFAULT_BANNERS;
-    if (banners.length === 0) {
-      await this.banners.bulkPut(DEFAULT_BANNERS);
+    if (needModes || needCats || needBanners || needTxs) {
+      await this.transaction(
+        'rw',
+        this.transactions,
+        this.paymentModes,
+        this.categories,
+        this.banners,
+        async () => {
+          if (needModes) {
+            await this.paymentModes.bulkPut(DEFAULT_PAYMENT_MODES);
+          }
+          if (needCats) {
+            await this.categories.bulkPut(DEFAULT_CATEGORIES.map(c => ({ id: c, name: c })));
+          }
+          if (needBanners) {
+            await this.banners.bulkPut(DEFAULT_BANNERS);
+          }
+          if (needTxs) {
+            await this.transactions.bulkPut(INITIAL_TRANSACTIONS);
+          }
+        }
+      );
     }
 
     return {
-      transactions,
-      paymentModes,
-      categories,
-      banners: finalBanners
+      transactions: needTxs ? INITIAL_TRANSACTIONS : transactions,
+      paymentModes: needModes ? DEFAULT_PAYMENT_MODES : paymentModes,
+      categories: needCats
+        ? DEFAULT_CATEGORIES
+        : catItems.length > 0
+          ? catItems.map(c => c.name)
+          : DEFAULT_CATEGORIES,
+      banners: needBanners ? DEFAULT_BANNERS : banners.length > 0 ? banners : DEFAULT_BANNERS
     };
   }
 
   async getAllData(): Promise<ExpenseDataState> {
-    const transactions = await this.transactions.orderBy('date').reverse().toArray();
+    const [transactions, paymentModes, catItems, banners] = await this.transaction(
+      'r',
+      this.transactions,
+      this.paymentModes,
+      this.categories,
+      this.banners,
+      () =>
+        Promise.all([
+          this.transactions.orderBy('date').reverse().toArray(),
+          this.paymentModes.toArray(),
+          this.categories.toArray(),
+          this.banners.toArray()
+        ])
+    );
+
     const modifiedTemplates = ensureDefaultRecurringTemplates(transactions);
     if (modifiedTemplates.length > 0) {
       await this.transactions.bulkPut(modifiedTemplates);
     }
-    const paymentModes = await this.paymentModes.toArray();
-    const catItems = await this.categories.toArray();
-    const banners = await this.banners.toArray();
+
     return {
       version: 1,
       transactions,
@@ -131,13 +163,15 @@ export class ExpenseDB extends Dexie {
   async deleteBanner(bannerId: string): Promise<void> {
     await this.transaction('rw', this.banners, this.transactions, async () => {
       await this.banners.delete(bannerId);
-      // Remove bannerId from all transactions
-      const txs = await this.transactions.toArray();
-      for (const tx of txs) {
-        if (tx.bannerIds && tx.bannerIds.includes(bannerId)) {
-          tx.bannerIds = tx.bannerIds.filter(id => id !== bannerId);
-          await this.transactions.put(tx);
-        }
+      const matching = await this.transactions.where('bannerIds').equals(bannerId).toArray();
+      if (matching.length > 0) {
+        const now = Date.now();
+        const updatedTxs = matching.map(tx => ({
+          ...tx,
+          bannerIds: (tx.bannerIds || []).filter(id => id !== bannerId),
+          updatedAt: now
+        }));
+        await this.transactions.bulkPut(updatedTxs);
       }
     });
   }
@@ -157,13 +191,19 @@ export class ExpenseDB extends Dexie {
   }
 
   async renameCategory(oldName: string, newName: string): Promise<void> {
+    if (oldName === newName) return;
     await this.transaction('rw', this.categories, this.transactions, async () => {
       await this.categories.delete(oldName);
       await this.categories.put({ id: newName, name: newName });
       const txsToUpdate = await this.transactions.where('category').equals(oldName).toArray();
-      for (const tx of txsToUpdate) {
-        tx.category = newName;
-        await this.transactions.put(tx);
+      if (txsToUpdate.length > 0) {
+        const now = Date.now();
+        const updatedTxs = txsToUpdate.map(tx => ({
+          ...tx,
+          category: newName,
+          updatedAt: now
+        }));
+        await this.transactions.bulkPut(updatedTxs);
       }
     });
   }
