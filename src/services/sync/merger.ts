@@ -1,5 +1,5 @@
 import type { Transaction, PaymentMode, Banner } from '../../types/expense';
-import type { DecryptedSyncPayload, SyncTombstone } from './types';
+import type { DecryptedSyncPayload, SyncDelta, SyncTombstone } from './types';
 
 const TOMBSTONE_MAX_AGE_MS = 30 * 24 * 60 * 60 * 1000; // 30 days
 
@@ -9,6 +9,79 @@ export function pruneTombstones(tombstones: SyncTombstone[]): SyncTombstone[] {
     const time = new Date(t.deletedAt).getTime();
     return !isNaN(time) && time > cutoff;
   });
+}
+
+function areStringArraysEqual(a?: string[], b?: string[]): boolean {
+  const lenA = a ? a.length : 0;
+  const lenB = b ? b.length : 0;
+  if (lenA !== lenB) return false;
+  if (lenA === 0) return true;
+  for (let i = 0; i < lenA; i++) {
+    if (a![i] !== b![i]) return false;
+  }
+  return true;
+}
+
+function areTransactionsEqual(a: Transaction, b: Transaction): boolean {
+  return (
+    a.id === b.id &&
+    a.date === b.date &&
+    a.amount === b.amount &&
+    a.type === b.type &&
+    a.paymentModeId === b.paymentModeId &&
+    a.toPaymentModeId === b.toPaymentModeId &&
+    a.fee === b.fee &&
+    a.category === b.category &&
+    a.description === b.description &&
+    a.notes === b.notes &&
+    a.status === b.status &&
+    a.recurrence === b.recurrence &&
+    a.recurrenceDayOfWeek === b.recurrenceDayOfWeek &&
+    a.recurrenceDayOfMonth === b.recurrenceDayOfMonth &&
+    a.nextDueDate === b.nextDueDate &&
+    a.isVariableAmount === b.isVariableAmount &&
+    a.descriptionTemplate === b.descriptionTemplate &&
+    areStringArraysEqual(a.bannerIds, b.bannerIds) &&
+    a.createdAt === b.createdAt &&
+    a.updatedAt === b.updatedAt
+  );
+}
+
+function arePaymentModesEqual(a: PaymentMode, b: PaymentMode): boolean {
+  return (
+    a.id === b.id &&
+    a.name === b.name &&
+    a.icon === b.icon &&
+    a.color === b.color &&
+    a.isSystem === b.isSystem &&
+    a.updatedAt === b.updatedAt
+  );
+}
+
+function areBannersEqual(a: Banner, b: Banner): boolean {
+  return (
+    a.id === b.id &&
+    a.name === b.name &&
+    a.color === b.color &&
+    a.createdAt === b.createdAt &&
+    a.updatedAt === b.updatedAt
+  );
+}
+
+function areTombstoneListsEqual(a: SyncTombstone[], b: SyncTombstone[]): boolean {
+  const mapA = new Map<string, string>();
+  for (const t of a) {
+    if (t && t.id) mapA.set(`${t.type}:${t.id}`, t.deletedAt);
+  }
+  const mapB = new Map<string, string>();
+  for (const t of b) {
+    if (t && t.id) mapB.set(`${t.type}:${t.id}`, t.deletedAt);
+  }
+  if (mapA.size !== mapB.size) return false;
+  for (const [key, val] of mapA.entries()) {
+    if (mapB.get(key) !== val) return false;
+  }
+  return true;
 }
 
 export function mergeSyncPayload(
@@ -25,11 +98,19 @@ export function mergeSyncPayload(
   mergedBanners: Banner[];
   mergedTombstones: SyncTombstone[];
   hasChanges: boolean;
+  remoteNeedsUpdate: boolean;
+  delta: SyncDelta;
 } {
+  const remoteTransactions = remotePayload.transactions || [];
+  const remotePaymentModes = remotePayload.paymentModes || [];
+  const remoteCategories = remotePayload.categories || [];
+  const remoteBanners = remotePayload.banners || [];
+  const remoteTombstones = remotePayload.tombstones || [];
+
   // 1. Merge and prune tombstones
   const tombstoneMap = new Map<string, SyncTombstone>();
 
-  for (const t of [...localTombstones, ...(remotePayload.tombstones || [])]) {
+  for (const t of [...localTombstones, ...remoteTombstones]) {
     if (!t || !t.id) continue;
     const existing = tombstoneMap.get(t.id);
     if (!existing) {
@@ -73,7 +154,7 @@ export function mergeSyncPayload(
   };
 
   for (const tx of localTransactions) processTx(tx);
-  for (const tx of remotePayload.transactions || []) processTx(tx);
+  for (const tx of remoteTransactions) processTx(tx);
 
   const mergedTransactions = Array.from(txMap.values());
 
@@ -101,7 +182,7 @@ export function mergeSyncPayload(
   };
 
   for (const m of localPaymentModes) processMode(m);
-  for (const m of remotePayload.paymentModes || []) processMode(m);
+  for (const m of remotePaymentModes) processMode(m);
 
   const mergedPaymentModes = Array.from(modeMap.values());
 
@@ -115,8 +196,7 @@ export function mergeSyncPayload(
   };
 
   for (const c of localCategories) addCategory(c);
-  for (const c of remotePayload.categories || []) addCategory(c);
-  // Also ensure categories used by transactions are included
+  for (const c of remoteCategories) addCategory(c);
   for (const tx of mergedTransactions) {
     if (tx.category) addCategory(tx.category);
   }
@@ -147,47 +227,126 @@ export function mergeSyncPayload(
   };
 
   for (const b of localBanners) processBanner(b);
-  for (const b of remotePayload.banners || []) processBanner(b);
+  for (const b of remoteBanners) processBanner(b);
 
   const mergedBanners = Array.from(bannerMap.values());
 
-  // 6. Detect changes against local
-  const hasTxChanged =
-    mergedTransactions.length !== localTransactions.length ||
-    mergedTransactions.some((t, i) => {
-      const loc = localTransactions[i];
-      if (!loc) return true;
-      return (
-        loc.id !== t.id ||
-        loc.amount !== t.amount ||
-        loc.date !== t.date ||
-        loc.type !== t.type ||
-        loc.paymentModeId !== t.paymentModeId ||
-        loc.toPaymentModeId !== t.toPaymentModeId ||
-        loc.description !== t.description ||
-        loc.nextDueDate !== t.nextDueDate ||
-        loc.updatedAt !== t.updatedAt
-      );
+  // 6. Compute ID-based local delta (order-independent)
+  const localTxMap = new Map<string, Transaction>();
+  for (const tx of localTransactions) {
+    if (tx && tx.id) localTxMap.set(tx.id, tx);
+  }
+  const upsertTransactions: Transaction[] = [];
+  for (const tx of mergedTransactions) {
+    const loc = localTxMap.get(tx.id);
+    if (!loc || !areTransactionsEqual(loc, tx)) {
+      upsertTransactions.push(tx);
+    }
+  }
+  const deleteTransactionIds: string[] = [];
+  for (const id of localTxMap.keys()) {
+    if (!txMap.has(id)) deleteTransactionIds.push(id);
+  }
+
+  const localModeMap = new Map<string, PaymentMode>();
+  for (const m of localPaymentModes) {
+    if (m && m.id) localModeMap.set(m.id, m);
+  }
+  const upsertPaymentModes: PaymentMode[] = [];
+  for (const m of mergedPaymentModes) {
+    const loc = localModeMap.get(m.id);
+    if (!loc || !arePaymentModesEqual(loc, m)) {
+      upsertPaymentModes.push(m);
+    }
+  }
+  const deletePaymentModeIds: string[] = [];
+  for (const id of localModeMap.keys()) {
+    if (!modeMap.has(id)) deletePaymentModeIds.push(id);
+  }
+
+  const localBannerMap = new Map<string, Banner>();
+  for (const b of localBanners) {
+    if (b && b.id) localBannerMap.set(b.id, b);
+  }
+  const upsertBanners: Banner[] = [];
+  for (const b of mergedBanners) {
+    const loc = localBannerMap.get(b.id);
+    if (!loc || !areBannersEqual(loc, b)) {
+      upsertBanners.push(b);
+    }
+  }
+  const deleteBannerIds: string[] = [];
+  for (const id of localBannerMap.keys()) {
+    if (!bannerMap.has(id)) deleteBannerIds.push(id);
+  }
+
+  const localCatSet = new Set(localCategories);
+  const upsertCategories = mergedCategories.filter(c => !localCatSet.has(c));
+  const deleteCategoryIds = localCategories.filter(c => !categorySet.has(c));
+
+  const delta: SyncDelta = {
+    upsertTransactions,
+    deleteTransactionIds,
+    upsertPaymentModes,
+    deletePaymentModeIds,
+    upsertCategories,
+    deleteCategoryIds,
+    upsertBanners,
+    deleteBannerIds
+  };
+
+  const hasLocalDelta =
+    upsertTransactions.length > 0 ||
+    deleteTransactionIds.length > 0 ||
+    upsertPaymentModes.length > 0 ||
+    deletePaymentModeIds.length > 0 ||
+    upsertCategories.length > 0 ||
+    deleteCategoryIds.length > 0 ||
+    upsertBanners.length > 0 ||
+    deleteBannerIds.length > 0;
+
+  const localTombstonesChanged = !areTombstoneListsEqual(localTombstones, mergedTombstones);
+
+  // 7. Compute order-independent remote parity (remoteNeedsUpdate)
+  const remoteTxMap = new Map<string, Transaction>();
+  for (const tx of remoteTransactions) {
+    if (tx && tx.id) remoteTxMap.set(tx.id, tx);
+  }
+  const remoteTxChanged =
+    remoteTxMap.size !== txMap.size ||
+    mergedTransactions.some(tx => {
+      const rem = remoteTxMap.get(tx.id);
+      return !rem || !areTransactionsEqual(rem, tx);
     });
 
-  const hasModesChanged =
-    mergedPaymentModes.length !== localPaymentModes.length ||
-    mergedPaymentModes.some((m, i) => {
-      const loc = localPaymentModes[i];
-      if (!loc) return true;
-      return loc.id !== m.id || loc.name !== m.name || loc.icon !== m.icon || loc.color !== m.color;
+  const remoteModeMap = new Map<string, PaymentMode>();
+  for (const m of remotePaymentModes) {
+    if (m && m.id) remoteModeMap.set(m.id, m);
+  }
+  const remoteModesChanged =
+    remoteModeMap.size !== modeMap.size ||
+    mergedPaymentModes.some(m => {
+      const rem = remoteModeMap.get(m.id);
+      return !rem || !arePaymentModesEqual(rem, m);
     });
 
-  const hasBannersChanged =
-    mergedBanners.length !== localBanners.length ||
-    mergedBanners.some((b, i) => {
-      const loc = localBanners[i];
-      if (!loc) return true;
-      return loc.id !== b.id || loc.name !== b.name || loc.color !== b.color;
+  const remoteBannerMap = new Map<string, Banner>();
+  for (const b of remoteBanners) {
+    if (b && b.id) remoteBannerMap.set(b.id, b);
+  }
+  const remoteBannersChanged =
+    remoteBannerMap.size !== bannerMap.size ||
+    mergedBanners.some(b => {
+      const rem = remoteBannerMap.get(b.id);
+      return !rem || !areBannersEqual(rem, b);
     });
 
-  const hasCategoriesChanged = mergedCategories.length !== localCategories.length;
-  const hasTombstonesChanged = mergedTombstones.length !== localTombstones.length;
+  const remoteCatSet = new Set(remoteCategories.filter(Boolean).map(c => c.trim()));
+  const remoteCategoriesChanged =
+    remoteCatSet.size !== categorySet.size ||
+    mergedCategories.some(c => !remoteCatSet.has(c));
+
+  const remoteTombstonesChanged = !areTombstoneListsEqual(remoteTombstones, mergedTombstones);
 
   return {
     mergedTransactions,
@@ -195,11 +354,13 @@ export function mergeSyncPayload(
     mergedCategories,
     mergedBanners,
     mergedTombstones,
-    hasChanges:
-      hasTxChanged ||
-      hasModesChanged ||
-      hasCategoriesChanged ||
-      hasBannersChanged ||
-      hasTombstonesChanged
+    hasChanges: hasLocalDelta || localTombstonesChanged,
+    remoteNeedsUpdate:
+      remoteTxChanged ||
+      remoteModesChanged ||
+      remoteBannersChanged ||
+      remoteCategoriesChanged ||
+      remoteTombstonesChanged,
+    delta
   };
 }

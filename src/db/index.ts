@@ -1,5 +1,6 @@
 import Dexie, { type Table } from 'dexie';
 import type { Transaction, PaymentMode, ExpenseDataState, Banner } from '../types/expense';
+import type { SyncDelta } from '../services/sync/types';
 import { 
   DEFAULT_PAYMENT_MODES, 
   DEFAULT_CATEGORIES, 
@@ -210,6 +211,54 @@ export class ExpenseDB extends Dexie {
 
   async bulkAddTransactions(items: Transaction[]): Promise<void> {
     await this.transactions.bulkPut(items);
+  }
+
+  async applySyncDelta(delta: SyncDelta): Promise<void> {
+    const hasChanges =
+      delta.upsertTransactions.length > 0 ||
+      delta.deleteTransactionIds.length > 0 ||
+      delta.upsertPaymentModes.length > 0 ||
+      delta.deletePaymentModeIds.length > 0 ||
+      delta.upsertCategories.length > 0 ||
+      delta.deleteCategoryIds.length > 0 ||
+      delta.upsertBanners.length > 0 ||
+      delta.deleteBannerIds.length > 0;
+
+    if (!hasChanges) return;
+
+    await this.transaction(
+      'rw',
+      this.transactions,
+      this.paymentModes,
+      this.categories,
+      this.banners,
+      async () => {
+        if (delta.deleteTransactionIds.length > 0) {
+          await this.transactions.bulkDelete(delta.deleteTransactionIds);
+        }
+        if (delta.upsertTransactions.length > 0) {
+          await this.transactions.bulkPut(delta.upsertTransactions);
+        }
+        if (delta.deletePaymentModeIds.length > 0) {
+          await this.paymentModes.bulkDelete(delta.deletePaymentModeIds);
+        }
+        if (delta.upsertPaymentModes.length > 0) {
+          await this.paymentModes.bulkPut(delta.upsertPaymentModes);
+        }
+        if (delta.deleteCategoryIds.length > 0) {
+          await this.categories.bulkDelete(delta.deleteCategoryIds);
+        }
+        if (delta.upsertCategories.length > 0) {
+          await this.categories.bulkPut(delta.upsertCategories.map(c => ({ id: c, name: c })));
+        }
+        if (delta.deleteBannerIds.length > 0) {
+          await this.banners.bulkDelete(delta.deleteBannerIds);
+        }
+        if (delta.upsertBanners.length > 0) {
+          await this.banners.bulkPut(delta.upsertBanners);
+        }
+      }
+    );
   }
 
   async resetToSampleData(): Promise<ExpenseDataState> {

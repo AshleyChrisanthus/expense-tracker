@@ -1,6 +1,7 @@
 import { describe, it } from 'node:test';
 import assert from 'node:assert/strict';
-import { getSyncModules, mockFetch, restoreFetch } from '../helpers/setup.js';
+import { getDbModule, getSyncModules, mockFetch, restoreFetch, resetDatabase } from '../helpers/setup.js';
+import worker from '../../server/cloudflare-sync-worker.js';
 
 describe('Tier 1: End-to-End Encrypted (E2EE) Cloud Sync & QR Pairing (Issue #19)', () => {
   it('should generate valid 256-bit AES-GCM keys and roundtrip Base64URL encoding', async () => {
@@ -559,6 +560,26 @@ describe('Tier 1: End-to-End Encrypted (E2EE) Cloud Sync & QR Pairing (Issue #19
 
     try {
       manager.joinVault('vault_rev_1', secretKey, 'custom', 'https://worker.example.com');
+      // Provide a local transaction so merge produces remoteNeedsUpdate: true and sends PUT
+      manager.setStateProvider(() => ({
+        version: 1,
+        transactions: [
+          {
+            id: 'tx-rev-local-1',
+            date: '2026-10-31',
+            amount: 12,
+            type: 'expense',
+            paymentModeId: 'bank',
+            category: 'Food',
+            description: 'Coffee',
+            createdAt: 1700000000000,
+            updatedAt: 1700000001000
+          }
+        ],
+        paymentModes: [],
+        categories: ['Food'],
+        banners: []
+      }));
       await manager.syncNow();
 
       assert.equal(requests.length, 2);
@@ -728,5 +749,376 @@ describe('Tier 1: End-to-End Encrypted (E2EE) Cloud Sync & QR Pairing (Issue #19
       if (hadConfirm) globalThis.window.confirm = prevConfirm;
       else delete globalThis.window.confirm;
     }
+  });
+
+  it('should encode Base64 identically in chunked browser fallback when Buffer is undefined (#12A)', async () => {
+    const { bytesToBase64, generateSecretKey, encryptPayload, decryptPayload } = await getSyncModules();
+    const origBuffer = globalThis.Buffer;
+    const sampleCases = [
+      new Uint8Array(0),
+      new Uint8Array([0]),
+      new Uint8Array([255]),
+      new Uint8Array(0x4000).map((_, i) => i % 256),
+      new Uint8Array(0x8000).map((_, i) => (i * 7) % 256),
+      new Uint8Array(1024 * 1024).map((_, i) => (i * 31 + 17) % 256)
+    ];
+
+    const expected = sampleCases.map(bytes => origBuffer.from(bytes).toString('base64'));
+
+    try {
+      globalThis.Buffer = undefined;
+      for (let i = 0; i < sampleCases.length; i++) {
+        assert.equal(bytesToBase64(sampleCases[i]), expected[i], `Mismatch for sample case ${i} (len=${sampleCases[i].byteLength})`);
+      }
+
+      const key = await generateSecretKey();
+      const payload = {
+        version: 1,
+        updatedAt: new Date().toISOString(),
+        deviceId: 'browser-dev',
+        transactions: [
+          {
+            id: 'tx-b64-1',
+            date: '2026-10-31',
+            amount: 42.5,
+            type: 'expense',
+            paymentModeId: 'bank',
+            category: 'Food',
+            description: 'Chunked Base64 Test',
+            createdAt: 1700000000000
+          }
+        ],
+        paymentModes: [],
+        categories: ['Food'],
+        banners: [],
+        tombstones: []
+      };
+      const env = await encryptPayload(payload, key, 'browser-dev');
+      const dec = await decryptPayload(env, key);
+      assert.deepEqual(dec.transactions, payload.transactions);
+    } finally {
+      globalThis.Buffer = origBuffer;
+    }
+  });
+
+  it('should compute order-independent ID-based deltas and remoteNeedsUpdate in mergeSyncPayload (#4A, #9A)', async () => {
+    const { mergeSyncPayload } = await getSyncModules();
+    const txA = {
+      id: 'tx-a',
+      date: '2026-10-01',
+      amount: 10,
+      type: 'expense',
+      paymentModeId: 'bank',
+      category: 'Food',
+      description: 'A',
+      notes: 'initial',
+      bannerIds: ['b1'],
+      createdAt: 1000,
+      updatedAt: 2000
+    };
+    const txB = {
+      id: 'tx-b',
+      date: '2026-10-02',
+      amount: 20,
+      type: 'transfer',
+      paymentModeId: 'bank',
+      toPaymentModeId: 'cash',
+      fee: 1.5,
+      category: 'Transfers',
+      description: 'B',
+      status: 'completed',
+      createdAt: 1000,
+      updatedAt: 2000
+    };
+
+    // Reordered identical payload => no local changes, no remote upload needed
+    const noopRes = mergeSyncPayload(
+      [txA, txB],
+      [],
+      ['Food', 'Transfers'],
+      [{ id: 'b1', name: 'Trip', color: '#fff', createdAt: 1, updatedAt: 1 }],
+      [],
+      {
+        version: 1,
+        updatedAt: new Date().toISOString(),
+        deviceId: 'remote',
+        transactions: [txB, txA],
+        paymentModes: [],
+        categories: ['Transfers', 'Food'],
+        banners: [{ id: 'b1', name: 'Trip', color: '#fff', createdAt: 1, updatedAt: 1 }],
+        tombstones: []
+      }
+    );
+    assert.equal(noopRes.hasChanges, false);
+    assert.equal(noopRes.remoteNeedsUpdate, false);
+    assert.equal(noopRes.delta.upsertTransactions.length, 0);
+    assert.equal(noopRes.delta.deleteTransactionIds.length, 0);
+
+    // Optional field edit (notes) without updatedAt change still detected cleanly
+    const remoteEditedNotes = { ...txA, notes: 'edited', bannerIds: ['b1', 'b2'], updatedAt: 2000 };
+    const editRes = mergeSyncPayload(
+      [txA, txB],
+      [],
+      ['Food', 'Transfers'],
+      [],
+      [],
+      {
+        version: 1,
+        updatedAt: new Date().toISOString(),
+        deviceId: 'remote',
+        transactions: [txB, remoteEditedNotes],
+        paymentModes: [],
+        categories: ['Food', 'Transfers'],
+        banners: [],
+        tombstones: []
+      }
+    );
+    assert.equal(editRes.hasChanges, true);
+    assert.equal(editRes.remoteNeedsUpdate, false);
+    assert.equal(editRes.delta.upsertTransactions.length, 1);
+    assert.equal(editRes.delta.upsertTransactions[0].id, 'tx-a');
+    assert.equal(editRes.delta.upsertTransactions[0].notes, 'edited');
+    assert.deepEqual(editRes.delta.upsertTransactions[0].bannerIds, ['b1', 'b2']);
+  });
+
+  it('should apply incremental Dexie deltas without calling clear() and skip empty deltas (#9A)', async () => {
+    await resetDatabase();
+    const { db } = await getDbModule();
+    await db.bulkAddTransactions([
+      { id: 'tx-keep', date: '2026-10-01', amount: 5, type: 'expense', paymentModeId: 'bank', category: 'Food', description: 'Keep', createdAt: 1 },
+      { id: 'tx-del', date: '2026-10-02', amount: 8, type: 'expense', paymentModeId: 'bank', category: 'Food', description: 'Del', createdAt: 2 }
+    ]);
+
+    let clearCalls = 0;
+    const origTxClear = db.transactions.clear;
+    const origBannerClear = db.banners.clear;
+    db.transactions.clear = () => { clearCalls++; return origTxClear.call(db.transactions); };
+    db.banners.clear = () => { clearCalls++; return origBannerClear.call(db.banners); };
+
+    try {
+      // Empty delta should return early without opening a transaction
+      await db.applySyncDelta({
+        upsertTransactions: [],
+        deleteTransactionIds: [],
+        upsertPaymentModes: [],
+        deletePaymentModeIds: [],
+        upsertCategories: [],
+        deleteCategoryIds: [],
+        upsertBanners: [],
+        deleteBannerIds: []
+      });
+
+      await db.applySyncDelta({
+        upsertTransactions: [
+          { id: 'tx-new', date: '2026-10-03', amount: 15, type: 'income', paymentModeId: 'bank', category: 'Salary', description: 'New', createdAt: 3 }
+        ],
+        deleteTransactionIds: ['tx-del'],
+        upsertPaymentModes: [],
+        deletePaymentModeIds: [],
+        upsertCategories: ['Salary'],
+        deleteCategoryIds: [],
+        upsertBanners: [{ id: 'b-new', name: 'New', color: '#00ff00', createdAt: 3 }],
+        deleteBannerIds: []
+      });
+
+      assert.equal(clearCalls, 0, 'applySyncDelta must never call clear()');
+      assert.ok(await db.transactions.get('tx-keep'));
+      assert.ok(await db.transactions.get('tx-new'));
+      assert.equal(await db.transactions.get('tx-del'), undefined);
+      assert.ok(await db.categories.get('Salary'));
+      assert.ok(await db.banners.get('b-new'));
+    } finally {
+      db.transactions.clear = origTxClear;
+      db.banners.clear = origBannerClear;
+    }
+  });
+
+  it('should short-circuit idle 304, upload directly on dirty 304, and skip PUT on remote-only 200 (#4A)', async () => {
+    await resetDatabase();
+    const { SyncManager, generateSecretKey, encryptPayload } = await getSyncModules();
+    const manager = new SyncManager();
+    const secretKey = await generateSecretKey();
+
+    let localState = {
+      version: 1,
+      transactions: [],
+      paymentModes: [],
+      categories: [],
+      banners: []
+    };
+    manager.setStateProvider(() => localState);
+    manager.onStateChange((updated) => { localState = updated; });
+
+    const remoteTx = {
+      id: 'tx-remote-only',
+      date: '2026-10-10',
+      amount: 30,
+      type: 'expense',
+      paymentModeId: 'bank',
+      category: 'Food',
+      description: 'Remote Pull',
+      createdAt: 1700000000000,
+      updatedAt: 1700000001000
+    };
+    const remoteEnvelope = await encryptPayload(
+      {
+        version: 1,
+        updatedAt: new Date().toISOString(),
+        deviceId: 'other-device',
+        transactions: [remoteTx],
+        paymentModes: [],
+        categories: ['Food'],
+        banners: [],
+        tombstones: []
+      },
+      secretKey,
+      'other-device'
+    );
+
+    const calls = [];
+    try {
+      // 1. Remote-only 200 OK => applies delta locally, skips PUT, caches ETag & revision
+      mockFetch(async (_url, init) => {
+        calls.push({ method: init?.method, headers: init?.headers || {}, body: init?.body ? JSON.parse(init.body) : null });
+        if (init?.method === 'GET') {
+          return {
+            ok: true,
+            status: 200,
+            statusText: 'OK',
+            headers: new Headers({ 'Content-Type': 'application/json', ETag: '"etag-v1"', 'X-Vault-Version': '10' }),
+            json: async () => remoteEnvelope
+          };
+        }
+        throw new Error('Unexpected PUT on remote-only pull');
+      });
+
+      manager.joinVault('vault_cond_1', secretKey, 'custom', 'https://worker.example.com');
+      await manager.syncNow();
+      assert.equal(calls.length, 1);
+      assert.equal(calls[0].method, 'GET');
+      assert.equal(localState.transactions.length, 1);
+      assert.equal(manager.getConfig()?.lastSyncedEtag, '"etag-v1"');
+      assert.equal(manager.getConfig()?.lastSyncedRevision, 10);
+
+      // 2. Idle 304 Not Modified => sends If-None-Match, 0 PUTs
+      calls.length = 0;
+      mockFetch(async (_url, init) => {
+        calls.push({ method: init?.method, headers: init?.headers || {} });
+        return {
+          ok: false,
+          status: 304,
+          statusText: 'Not Modified',
+          headers: new Headers({ ETag: '"etag-v1"', 'X-Vault-Version': '10' })
+        };
+      });
+
+      await manager.syncNow();
+      assert.equal(calls.length, 1);
+      assert.equal(calls[0].method, 'GET');
+      assert.equal(calls[0].headers['If-None-Match'], '"etag-v1"');
+
+      // 3. Dirty local state + 304 Not Modified => keeps If-None-Match, skips decrypt/merge, PUTs with expectedRevision
+      calls.length = 0;
+      localState = {
+        ...localState,
+        transactions: [
+          ...localState.transactions,
+          { ...remoteTx, id: 'tx-local-new', description: 'Local Edit', updatedAt: 1700000005000 }
+        ]
+      };
+      manager.markLocalDirty();
+
+      mockFetch(async (_url, init) => {
+        calls.push({ method: init?.method, headers: init?.headers || {}, body: init?.body ? JSON.parse(init.body) : null });
+        if (init?.method === 'GET') {
+          return {
+            ok: false,
+            status: 304,
+            statusText: 'Not Modified',
+            headers: new Headers({ ETag: '"etag-v1"', 'X-Vault-Version': '10' })
+          };
+        }
+        return {
+          ok: true,
+          status: 200,
+          statusText: 'OK',
+          headers: new Headers({ 'Content-Type': 'application/json', ETag: '"etag-v2"', 'X-Vault-Version': '11' }),
+          json: async () => ({ success: true, etag: '"etag-v2"', version: 11 })
+        };
+      });
+
+      await manager.syncNow();
+      assert.equal(calls.length, 2);
+      assert.equal(calls[0].method, 'GET');
+      assert.equal(calls[0].headers['If-None-Match'], '"etag-v1"');
+      assert.equal(calls[1].method, 'PUT');
+      assert.equal(calls[1].body.expectedRevision, 10);
+      assert.equal(manager.getConfig()?.lastSyncedEtag, '"etag-v2"');
+      assert.equal(manager.getConfig()?.lastSyncedRevision, 11);
+      assert.equal(manager.getConfig()?.hasPendingLocalChanges, false);
+    } finally {
+      manager.disconnectVault();
+      restoreFetch();
+    }
+  });
+
+  it('should support ETag, If-None-Match 304, CORS headers, legacy fallback & raw PUT in reference Worker (#4A)', async () => {
+    const store = new Map();
+    const kv = {
+      async get(key) {
+        return store.has(key) ? store.get(key).value : null;
+      },
+      async getWithMetadata(key) {
+        return store.has(key) ? store.get(key) : { value: null, metadata: null };
+      },
+      async put(key, value, opts) {
+        store.set(key, { value, metadata: opts?.metadata || null });
+      }
+    };
+    const env = { EXPENSE_VAULTS: kv };
+
+    // OPTIONS preflight exposes ETag and allows If-None-Match
+    const preflight = await worker.fetch(new Request('https://worker.example.com/api/vault/v123', { method: 'OPTIONS', headers: { Origin: 'https://app.example.com' } }), env);
+    assert.ok(preflight.headers.get('Access-Control-Allow-Headers')?.includes('If-None-Match'));
+    assert.ok(preflight.headers.get('Access-Control-Expose-Headers')?.includes('ETag'));
+
+    // Raw PUT stores exact raw body string and returns ETag
+    const rawPutBody = '{"v":1,"iv":"abc","ciphertext":"xyz","extraSpacing":   true}';
+    const putRes = await worker.fetch(
+      new Request('https://worker.example.com/api/vault/v123', {
+        method: 'PUT',
+        headers: { 'Content-Type': 'application/json', Origin: 'https://app.example.com' },
+        body: rawPutBody
+      }),
+      env
+    );
+    assert.equal(putRes.status, 200);
+    const etag = putRes.headers.get('ETag');
+    assert.ok(etag && etag.startsWith('"'));
+    assert.equal(store.get('vault:v123').value, rawPutBody, 'Worker must store raw PUT body without re-serializing');
+
+    // GET with matching If-None-Match returns 304 empty body
+    const notMod = await worker.fetch(
+      new Request('https://worker.example.com/api/vault/v123', {
+        method: 'GET',
+        headers: { 'If-None-Match': etag, Origin: 'https://app.example.com' }
+      }),
+      env
+    );
+    assert.equal(notMod.status, 304);
+    assert.equal(notMod.headers.get('ETag'), etag);
+    assert.equal(await notMod.text(), '');
+
+    // Legacy KV entry without metadata still computes fallback ETag
+    store.set('vault:legacy', { value: '{"v":1,"iv":"old","ciphertext":"data"}', metadata: null });
+    const legacyGet = await worker.fetch(new Request('https://worker.example.com/api/vault/legacy', { method: 'GET' }), env);
+    assert.equal(legacyGet.status, 200);
+    const legacyEtag = legacyGet.headers.get('ETag');
+    assert.ok(legacyEtag && legacyEtag.startsWith('"'));
+    const legacy304 = await worker.fetch(
+      new Request('https://worker.example.com/api/vault/legacy', { method: 'GET', headers: { 'If-None-Match': legacyEtag } }),
+      env
+    );
+    assert.equal(legacy304.status, 304);
   });
 });

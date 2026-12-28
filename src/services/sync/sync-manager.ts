@@ -25,6 +25,7 @@ import {
 const CONFIG_STORAGE_KEY = 'expense_tracker_sync_config_v1';
 const TOMBSTONES_STORAGE_KEY = 'expense_tracker_sync_tombstones_v1';
 const DEVICE_ID_KEY = 'expense_tracker_device_id_v1';
+const VISIBILITY_SYNC_COOLDOWN_MS = 60_000;
 
 export const CANONICAL_HOSTED_URL = 'https://waxen-acorn-7854.here.now';
 
@@ -38,6 +39,7 @@ export class SyncManager {
   private stateChangeListeners: Array<(newState: ExpenseDataState) => void> = [];
   private debounceTimer: any = null;
   private isSyncing = false;
+  private lastSyncAttemptAt = 0;
   private currentLocalStateProvider: (() => ExpenseDataState) | null = null;
 
   constructor() {
@@ -161,6 +163,19 @@ export class SyncManager {
     } catch (_) {}
   }
 
+  private persistConfigOnly(): void {
+    if (typeof localStorage === 'undefined' || !this.config) return;
+    try {
+      localStorage.setItem(CONFIG_STORAGE_KEY, JSON.stringify(this.config));
+    } catch (_) {}
+  }
+
+  private markLocalDirty(): void {
+    if (!this.config || this.config.hasPendingLocalChanges) return;
+    this.config.hasPendingLocalChanges = true;
+    this.persistConfigOnly();
+  }
+
   recordDeletion(id: string, type: 'transaction' | 'paymentMode' | 'category' | 'banner'): void {
     const tombstones = this.getLocalTombstones();
     tombstones.push({
@@ -169,6 +184,7 @@ export class SyncManager {
       deletedAt: new Date().toISOString()
     });
     this.saveLocalTombstones(tombstones);
+    this.markLocalDirty();
 
     if (this.isConfigured()) {
       this.schedulePush();
@@ -232,7 +248,10 @@ export class SyncManager {
       provider,
       customEndpoint: endpoint || this.getDefaultEndpoint(),
       autoSync: true,
-      deviceId
+      deviceId,
+      lastSyncedEtag: null,
+      lastSyncedRevision: null,
+      hasPendingLocalChanges: true
     };
 
     this.saveConfig(config);
@@ -258,6 +277,9 @@ export class SyncManager {
     }
     if (!this.config) return;
     this.config.customEndpoint = cleanEndpoint;
+    this.config.lastSyncedEtag = null;
+    this.config.lastSyncedRevision = null;
+    this.config.hasPendingLocalChanges = true;
     this.saveConfig(this.config);
     this.schedulePush();
   }
@@ -276,7 +298,10 @@ export class SyncManager {
       provider,
       customEndpoint: endpoint || DEFAULT_CLOUDFLARE_WORKER_URL,
       autoSync: true,
-      deviceId
+      deviceId,
+      lastSyncedEtag: null,
+      lastSyncedRevision: null,
+      hasPendingLocalChanges: false
     };
     this.saveConfig(config);
     return config;
@@ -362,8 +387,8 @@ export class SyncManager {
     return false;
   }
 
-  // Bi-directional E2EE Sync Cycle
-  async syncNow(): Promise<void> {
+  // Bi-directional E2EE Sync Cycle with ETag/304 conditional GET, dirty gating, and Dexie delta persistence
+  async syncNow(options?: { force?: boolean }): Promise<void> {
     if (!this.isConfigured() || !this.config) return;
     if (this.isSyncing) return;
 
@@ -373,20 +398,70 @@ export class SyncManager {
     }
 
     this.isSyncing = true;
+    this.lastSyncAttemptAt = Date.now();
     this.setStatus('syncing', this.config.lastSyncedAt ? new Date(this.config.lastSyncedAt) : null);
 
     try {
       const adapter = createLockerAdapter(this.config);
-      const remoteEnvelope = await adapter.get(this.config.vaultId);
-      const remoteRevision =
-        remoteEnvelope &&
-        typeof remoteEnvelope.revision === 'number' &&
-        Number.isInteger(remoteEnvelope.revision)
-          ? remoteEnvelope.revision
+      let remoteEnvelope: any = null;
+      let remoteEtag: string | null = this.config.lastSyncedEtag ?? null;
+      let remoteRevision: number | undefined =
+        typeof this.config.lastSyncedRevision === 'number' && Number.isInteger(this.config.lastSyncedRevision)
+          ? this.config.lastSyncedRevision
           : undefined;
+      let getStatus: 'ok' | 'not_modified' | 'not_found' = 'not_found';
+
+      if (typeof adapter.getConditional === 'function') {
+        const res = await adapter.getConditional(
+          this.config.vaultId,
+          this.config.lastSyncedEtag ? { ifNoneMatch: this.config.lastSyncedEtag } : undefined
+        );
+        getStatus = res.status;
+        if (res.status === 'not_modified') {
+          remoteEtag = res.etag || this.config.lastSyncedEtag || null;
+          if (typeof res.revision === 'number' && Number.isInteger(res.revision)) {
+            remoteRevision = res.revision;
+          }
+          if (!this.config.hasPendingLocalChanges && !options?.force) {
+            const now = new Date();
+            this.config.lastSyncedAt = now.toISOString();
+            this.config.lastSyncedEtag = remoteEtag;
+            this.config.lastSyncedRevision = remoteRevision ?? null;
+            this.config.hasPendingLocalChanges = false;
+            this.saveConfig(this.config);
+            this.setStatus('synced', now);
+            return;
+          }
+          // Dirty local state + 304 Not Modified: skip decrypt & merge and proceed directly to upload.
+        } else if (res.status === 'ok') {
+          remoteEnvelope = res.envelope;
+          remoteEtag = res.etag;
+          if (typeof res.revision === 'number' && Number.isInteger(res.revision)) {
+            remoteRevision = res.revision;
+          } else if (
+            remoteEnvelope &&
+            typeof remoteEnvelope.revision === 'number' &&
+            Number.isInteger(remoteEnvelope.revision)
+          ) {
+            remoteRevision = remoteEnvelope.revision;
+          }
+        } else {
+          remoteEtag = null;
+          remoteRevision = undefined;
+        }
+      } else {
+        remoteEnvelope = await adapter.get(this.config.vaultId);
+        getStatus = remoteEnvelope ? 'ok' : 'not_found';
+        remoteRevision =
+          remoteEnvelope &&
+          typeof remoteEnvelope.revision === 'number' &&
+          Number.isInteger(remoteEnvelope.revision)
+            ? remoteEnvelope.revision
+            : undefined;
+      }
 
       let remotePayload: DecryptedSyncPayload | null = null;
-      if (remoteEnvelope) {
+      if (getStatus === 'ok' && remoteEnvelope) {
         try {
           remotePayload = await decryptPayload(remoteEnvelope, this.config.secretKey);
         } catch (decryptErr: any) {
@@ -402,6 +477,7 @@ export class SyncManager {
       let mergedCategories = localState.categories;
       let mergedBanners = localState.banners || [];
       let mergedTombstones = localTombstones;
+      let shouldUpload = getStatus === 'not_found' || getStatus === 'not_modified' || Boolean(options?.force);
 
       if (remotePayload) {
         const mergeResult = mergeSyncPayload(
@@ -418,6 +494,7 @@ export class SyncManager {
         mergedCategories = mergeResult.mergedCategories;
         mergedBanners = mergeResult.mergedBanners;
         mergedTombstones = mergeResult.mergedTombstones;
+        shouldUpload = mergeResult.remoteNeedsUpdate || Boolean(options?.force);
 
         if (mergeResult.hasChanges) {
           const updatedState: ExpenseDataState = {
@@ -428,8 +505,8 @@ export class SyncManager {
             banners: mergedBanners
           };
 
-          // Save to Dexie IndexedDB
-          await db.importData(updatedState, 'replace');
+          // Apply incremental delta to Dexie IndexedDB (never wipes tables)
+          await db.applySyncDelta(mergeResult.delta);
           this.saveLocalTombstones(mergedTombstones);
 
           // Notify React components
@@ -439,6 +516,17 @@ export class SyncManager {
             } catch (_) {}
           }
         }
+      }
+
+      if (!shouldUpload) {
+        const now = new Date();
+        this.config.lastSyncedAt = now.toISOString();
+        this.config.lastSyncedEtag = remoteEtag ?? this.config.lastSyncedEtag ?? null;
+        this.config.lastSyncedRevision = remoteRevision ?? this.config.lastSyncedRevision ?? null;
+        this.config.hasPendingLocalChanges = false;
+        this.saveConfig(this.config);
+        this.setStatus('synced', now);
+        return;
       }
 
       // Package and encrypt current merged state for cloud upload
@@ -462,10 +550,21 @@ export class SyncManager {
         encryptedEnvelope.expectedRevision = remoteRevision;
       }
 
-      await adapter.put(this.config.vaultId, encryptedEnvelope);
+      let uploadedEtag: string | null = null;
+      let uploadedRevision: number | null = null;
+      if (typeof adapter.putWithResult === 'function') {
+        const putRes = await adapter.putWithResult(this.config.vaultId, encryptedEnvelope);
+        uploadedEtag = putRes.etag;
+        uploadedRevision = putRes.revision ?? null;
+      } else {
+        await adapter.put(this.config.vaultId, encryptedEnvelope);
+      }
 
       const now = new Date();
       this.config.lastSyncedAt = now.toISOString();
+      this.config.lastSyncedEtag = uploadedEtag ?? null;
+      this.config.lastSyncedRevision = uploadedRevision ?? null;
+      this.config.hasPendingLocalChanges = false;
       this.saveConfig(this.config);
       this.setStatus('synced', now);
     } catch (err: any) {
@@ -491,6 +590,7 @@ export class SyncManager {
 
   schedulePush(): void {
     if (!this.isConfigured()) return;
+    this.markLocalDirty();
     if (this.debounceTimer) clearTimeout(this.debounceTimer);
 
     this.debounceTimer = setTimeout(() => {
@@ -518,7 +618,12 @@ export class SyncManager {
     if (typeof document !== 'undefined' && typeof document.addEventListener === 'function') {
       document.addEventListener('visibilitychange', () => {
         if (document.visibilityState === 'visible' && this.isConfigured()) {
-          this.syncNow().catch(() => {});
+          if (
+            this.config?.hasPendingLocalChanges ||
+            Date.now() - this.lastSyncAttemptAt >= VISIBILITY_SYNC_COOLDOWN_MS
+          ) {
+            this.syncNow().catch(() => {});
+          }
         }
       });
     }

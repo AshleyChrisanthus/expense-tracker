@@ -1,17 +1,21 @@
 import type { EncryptedVaultEnvelope, DecryptedSyncPayload } from './types';
 
 // Helper: base64 <-> Uint8Array
+const BASE64_CHUNK_SIZE = 0x4000; // 16 KiB chunks keep Safari/WebKit call stacks safe
+
 export function bytesToBase64(bytes: Uint8Array): string {
   const g = globalThis as any;
   if (typeof g.Buffer !== 'undefined') {
     return g.Buffer.from(bytes).toString('base64');
   }
-  let binary = '';
   const len = bytes.byteLength;
-  for (let i = 0; i < len; i++) {
-    binary += String.fromCharCode(bytes[i]);
+  if (len === 0) return '';
+  const chunks: string[] = [];
+  for (let i = 0; i < len; i += BASE64_CHUNK_SIZE) {
+    const slice = bytes.subarray(i, Math.min(i + BASE64_CHUNK_SIZE, len));
+    chunks.push(String.fromCharCode.apply(null, slice as unknown as number[]));
   }
-  return btoa(binary);
+  return btoa(chunks.join(''));
 }
 
 export function base64ToBytes(base64: string): Uint8Array {

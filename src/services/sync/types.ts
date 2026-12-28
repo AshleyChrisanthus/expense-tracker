@@ -13,6 +13,9 @@ export interface SyncConfig {
   supabaseAnonKey?: string;
   autoSync: boolean;
   lastSyncedAt?: string;
+  lastSyncedEtag?: string | null;
+  lastSyncedRevision?: number | null;
+  hasPendingLocalChanges?: boolean;
   deviceId: string;
 }
 
@@ -42,6 +45,17 @@ export interface DecryptedSyncPayload {
   categories: string[];
   banners: Banner[];
   tombstones: SyncTombstone[];
+}
+
+export interface SyncDelta {
+  upsertTransactions: Transaction[];
+  deleteTransactionIds: string[];
+  upsertPaymentModes: PaymentMode[];
+  deletePaymentModeIds: string[];
+  upsertCategories: string[];
+  deleteCategoryIds: string[];
+  upsertBanners: Banner[];
+  deleteBannerIds: string[];
 }
 
 export type SyncStatusState = 'disconnected' | 'syncing' | 'synced' | 'error' | 'offline';
