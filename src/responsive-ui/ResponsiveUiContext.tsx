@@ -9,10 +9,13 @@ import React, {
 } from 'react';
 import {
   DEFAULT_WEATHER,
+  WEATHER_CACHE_TTL_MS,
   calculateSolarTimeOfDay,
   fetchLiveWeather,
   getGeolocationErrorMessage,
+  getMsUntilNextMinute,
   getSkyPolarity,
+  isWeatherCacheFresh,
   loadCachedWeather,
   loadResponsiveUiConfig,
   prefersReducedMotion,
@@ -277,7 +280,7 @@ export const ResponsiveUiProvider: React.FC<ResponsiveUiProviderProps> = ({
     applyResponsiveUiPalette(effectivePolarity);
   }, [isActive, effectivePolarity]);
 
-  // Visibility-aware 1-minute solar clock ticker + 15-minute weather refresh
+  // Visibility-aware minute-aligned solar clock ticker + TTL-gated 15-minute weather refresh
   useEffect(() => {
     if (!isActive) {
       isDetectingRef.current = false;
@@ -286,21 +289,41 @@ export const ResponsiveUiProvider: React.FC<ResponsiveUiProviderProps> = ({
       return;
     }
     setTickNow(new Date());
-    void refreshWeatherForConfig(configRef.current);
 
-    let clockTimer: ReturnType<typeof setInterval> | null = null;
+    const activeCfg = configRef.current;
+    const cached = loadCachedWeather();
+    const expectedCity =
+      activeCfg.locationMode === 'manual'
+        ? activeCfg.manualLocation?.name
+        : activeCfg.locationMode === 'once'
+          ? activeCfg.detectedLocation?.name
+          : undefined;
+    const matchesExpectedCity = !expectedCity || cached?.city === expectedCity;
+    if (isWeatherCacheFresh(cached, Date.now(), WEATHER_CACHE_TTL_MS) && matchesExpectedCity) {
+      if (cached) setWeather(cached);
+    } else {
+      void refreshWeatherForConfig(activeCfg);
+    }
+
+    let clockTimer: ReturnType<typeof setTimeout> | null = null;
+    const clearClockTimer = () => {
+      if (clockTimer !== null) {
+        clearTimeout(clockTimer);
+        clockTimer = null;
+      }
+    };
     const startClockTimer = () => {
-      if (clockTimer) clearInterval(clockTimer);
+      clearClockTimer();
       if (typeof document !== 'undefined' && document.hidden) return;
-      clockTimer = setInterval(() => setTickNow(new Date()), 60_000);
+      clockTimer = setTimeout(() => {
+        setTickNow(new Date());
+        startClockTimer();
+      }, getMsUntilNextMinute());
     };
 
     const handleVisibilityOrFocus = () => {
       if (typeof document !== 'undefined' && document.hidden) {
-        if (clockTimer) {
-          clearInterval(clockTimer);
-          clockTimer = null;
-        }
+        clearClockTimer();
         return;
       }
       setTickNow(new Date());
@@ -312,7 +335,7 @@ export const ResponsiveUiProvider: React.FC<ResponsiveUiProviderProps> = ({
       if (typeof document === 'undefined' || !document.hidden) {
         void refreshWeatherForConfig(configRef.current);
       }
-    }, 15 * 60_000);
+    }, WEATHER_CACHE_TTL_MS);
 
     if (typeof document !== 'undefined') {
       document.addEventListener('visibilitychange', handleVisibilityOrFocus);
@@ -322,7 +345,7 @@ export const ResponsiveUiProvider: React.FC<ResponsiveUiProviderProps> = ({
     }
 
     return () => {
-      if (clockTimer) clearInterval(clockTimer);
+      clearClockTimer();
       clearInterval(weatherTimer);
       if (typeof document !== 'undefined') {
         document.removeEventListener('visibilitychange', handleVisibilityOrFocus);

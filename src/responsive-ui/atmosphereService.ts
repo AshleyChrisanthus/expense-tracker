@@ -10,6 +10,66 @@ import type {
 
 export const RESPONSIVE_UI_CONFIG_KEY = 'responsive_ui_config_v1';
 export const RESPONSIVE_UI_WEATHER_CACHE_KEY = 'responsive_ui_weather_cache_v1';
+export const RESPONSIVE_UI_GEOCODE_CACHE_KEY = 'responsive_ui_geocode_cache_v1';
+export const WEATHER_CACHE_TTL_MS = 15 * 60 * 1000;
+const MAX_GEOCODE_CACHE_ENTRIES = 24;
+
+const utcDayFormatter = new Intl.DateTimeFormat('en-US', { weekday: 'short', timeZone: 'UTC' });
+const utcMonthDayFormatter = new Intl.DateTimeFormat('en-US', { month: 'short', day: 'numeric', timeZone: 'UTC' });
+const utcTimeFormatter = new Intl.DateTimeFormat('en-US', { hour: 'numeric', minute: '2-digit', hour12: true, timeZone: 'UTC' });
+const localDayFormatter = new Intl.DateTimeFormat('en-US', { weekday: 'short' });
+const localMonthDayFormatter = new Intl.DateTimeFormat('en-US', { month: 'short', day: 'numeric' });
+const localTimeFormatter = new Intl.DateTimeFormat('en-US', { hour: 'numeric', minute: '2-digit', hour12: true });
+
+export function isWeatherCacheFresh(
+  weather: WeatherCondition | null | undefined,
+  nowMs: number = Date.now(),
+  ttlMs: number = WEATHER_CACHE_TTL_MS
+): boolean {
+  if (!weather || typeof weather.fetchedAt !== 'number' || !Number.isFinite(weather.fetchedAt)) {
+    return false;
+  }
+  const age = nowMs - weather.fetchedAt;
+  return age >= 0 && age < ttlMs;
+}
+
+export function getMsUntilNextMinute(nowMs: number = Date.now()): number {
+  const remainder = nowMs % 60_000;
+  return remainder === 0 ? 60_000 : 60_000 - remainder;
+}
+
+function getGeocodeCacheKey(lat: number, lon: number): string {
+  return `${lat.toFixed(2)},${lon.toFixed(2)}`;
+}
+
+function loadGeocodeCache(): Record<string, SavedLocation> {
+  try {
+    if (typeof localStorage === 'undefined') return {};
+    const raw = localStorage.getItem(RESPONSIVE_UI_GEOCODE_CACHE_KEY);
+    if (!raw) return {};
+    const parsed = JSON.parse(raw) as Record<string, SavedLocation>;
+    return parsed && typeof parsed === 'object' ? parsed : {};
+  } catch {
+    return {};
+  }
+}
+
+function saveGeocodeCacheEntry(key: string, loc: SavedLocation): void {
+  try {
+    if (typeof localStorage === 'undefined') return;
+    const cache = loadGeocodeCache();
+    delete cache[key];
+    cache[key] = loc;
+    const keys = Object.keys(cache);
+    while (keys.length > MAX_GEOCODE_CACHE_ENTRIES) {
+      const oldest = keys.shift();
+      if (oldest) delete cache[oldest];
+    }
+    localStorage.setItem(RESPONSIVE_UI_GEOCODE_CACHE_KEY, JSON.stringify(cache));
+  } catch {
+    // Ignore storage errors
+  }
+}
 
 export const DEFAULT_RESPONSIVE_UI_CONFIG: ResponsiveUiConfig = {
   locationMode: 'auto',
@@ -286,25 +346,17 @@ export function getLocationLocalTimeLabel(
 ): { day: string; monthDay: string; time: string } {
   if (typeof utcOffsetSeconds === 'number' && Number.isFinite(utcOffsetSeconds)) {
     const shifted = new Date(now.getTime() + utcOffsetSeconds * 1000);
-    const day = shifted.toLocaleDateString('en-US', { weekday: 'short', timeZone: 'UTC' });
-    const monthDay = shifted.toLocaleDateString('en-US', {
-      month: 'short',
-      day: 'numeric',
-      timeZone: 'UTC',
-    });
-    const time = shifted.toLocaleTimeString('en-US', {
-      hour: 'numeric',
-      minute: '2-digit',
-      hour12: true,
-      timeZone: 'UTC',
-    });
-    return { day, monthDay, time };
+    return {
+      day: utcDayFormatter.format(shifted),
+      monthDay: utcMonthDayFormatter.format(shifted),
+      time: utcTimeFormatter.format(shifted),
+    };
   }
 
   return {
-    day: now.toLocaleDateString('en-US', { weekday: 'short' }),
-    monthDay: now.toLocaleDateString('en-US', { month: 'short', day: 'numeric' }),
-    time: now.toLocaleTimeString('en-US', { hour: 'numeric', minute: '2-digit', hour12: true }),
+    day: localDayFormatter.format(now),
+    monthDay: localMonthDayFormatter.format(now),
+    time: localTimeFormatter.format(now),
   };
 }
 
@@ -348,6 +400,16 @@ export async function reverseGeocodeLocation(
   lon: number,
   fallback: string = 'Local'
 ): Promise<SavedLocation> {
+  const cacheKey = getGeocodeCacheKey(lat, lon);
+  const cached = loadGeocodeCache()[cacheKey];
+  if (cached && typeof cached.name === 'string' && cached.name.length > 0) {
+    return {
+      ...cached,
+      lat,
+      lon,
+    };
+  }
+
   try {
     const res = await fetch(
       `https://api.bigdatacloud.net/data/reverse-geocode-client?latitude=${lat}&longitude=${lon}&localityLanguage=en`
@@ -358,13 +420,15 @@ export async function reverseGeocodeLocation(
     const rawRegion = data.principalSubdivision ? String(data.principalSubdivision) : undefined;
     const region = rawRegion && rawRegion !== name ? rawRegion : undefined;
     const country = data.countryName ? String(data.countryName) : undefined;
-    return {
+    const resolved: SavedLocation = {
       name,
       region,
       country,
       lat,
       lon,
     };
+    saveGeocodeCacheEntry(cacheKey, resolved);
+    return resolved;
   } catch {
     return { name: fallback, lat, lon };
   }

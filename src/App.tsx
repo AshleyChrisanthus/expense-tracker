@@ -1,4 +1,4 @@
-import React, { useState, useEffect, useMemo } from 'react';
+import React, { useState, useEffect, useMemo, useDeferredValue } from 'react';
 import { 
   Plus, 
   Palette, 
@@ -111,12 +111,20 @@ import {
   reconcileEffectiveDueDate,
   buildRepeatedTransaction
 } from './utils/recurrence';
-import { useLiveTicker } from './hooks/useLiveTicker';
+import { useLocalDateKey } from './hooks/useLiveTicker';
 import { getLocalDateString } from './utils/timezone';
+import {
+  compareTransactionsByDateDesc,
+  formatGroupDisplayDate,
+  sliceGroupedTransactionsByBudget
+} from './utils/transactionDates';
+
+const FEED_PAGE_SIZE = 60;
+const EMPTY_TX_ARRAY: Transaction[] = [];
 
 export const App: React.FC = () => {
-  // Live ticker for visibility/focus resume and 1-minute foreground recalculation (Issues #25 & #26)
-  const liveTick = useLiveTicker();
+  // Day-granularity date key: updates right at local midnight, on tab wake, or on timezone change (0 intra-day rerenders)
+  const todayDateStr = useLocalDateKey();
 
   // Theme state
   const [currentMode, setCurrentMode] = useState<ThemeMode>(() => getStoredThemeMode());
@@ -147,11 +155,25 @@ export const App: React.FC = () => {
 
   // Filters & Search
   const [searchQuery, setSearchQuery] = useState('');
+  const deferredSearchQuery = useDeferredValue(searchQuery);
   const [selectedModeFilter, setSelectedModeFilter] = useState<string>('all');
   const [selectedTypeFilter, setSelectedTypeFilter] = useState<string>('all');
   const [selectedCategoryFilter, setSelectedCategoryFilter] = useState<string>('all');
   const [selectedMonthFilter, setSelectedMonthFilter] = useState<string>('all');
   const [selectedBannerFilter, setSelectedBannerFilter] = useState<string>('all');
+  const [visibleTxBudget, setVisibleTxBudget] = useState<number>(FEED_PAGE_SIZE);
+  const feedLoadMoreSentinelRef = React.useRef<HTMLDivElement>(null);
+
+  useEffect(() => {
+    setVisibleTxBudget(FEED_PAGE_SIZE);
+  }, [
+    deferredSearchQuery,
+    selectedModeFilter,
+    selectedTypeFilter,
+    selectedCategoryFilter,
+    selectedMonthFilter,
+    selectedBannerFilter
+  ]);
 
   // Multi-selection & Connective line states
   const [isSelectionMode, setIsSelectionMode] = useState(false);
@@ -518,7 +540,7 @@ export const App: React.FC = () => {
 
   // 1-Click Repeat transaction for today
   const handleRepeatTransaction = async (tx: Transaction) => {
-    const today = getLocalDateString(liveTick);
+    const today = getLocalDateString();
     const newTx = buildRepeatedTransaction(tx, today);
 
     await handleSaveTransaction(newTx);
@@ -547,7 +569,7 @@ export const App: React.FC = () => {
     logDateMode: 'today' | 'due' = 'today',
     overrideAmountStr?: string
   ) => {
-    const today = getLocalDateString(liveTick);
+    const today = getLocalDateString();
     const isAsNeeded = tx.recurrence === 'as_needed';
     const isWeek = tx.recurrence === 'weekly' || tx.recurrence === 'biweekly';
     const isMonth = tx.recurrence === 'monthly';
@@ -898,14 +920,14 @@ export const App: React.FC = () => {
 
   // Filtered transactions
   const filteredTransactions = useMemo(() => {
+    const normalizedQuery = deferredSearchQuery.trim().toLowerCase();
     return dataState.transactions.filter(tx => {
       // Search
-      if (searchQuery.trim()) {
-        const q = searchQuery.toLowerCase();
-        const matchesDesc = tx.description.toLowerCase().includes(q);
-        const matchesCategory = tx.category.toLowerCase().includes(q);
-        const matchesNotes = tx.notes ? tx.notes.toLowerCase().includes(q) : false;
-        const matchesAmount = tx.amount.toString().includes(q);
+      if (normalizedQuery) {
+        const matchesDesc = tx.description.toLowerCase().includes(normalizedQuery);
+        const matchesCategory = tx.category.toLowerCase().includes(normalizedQuery);
+        const matchesNotes = tx.notes ? tx.notes.toLowerCase().includes(normalizedQuery) : false;
+        const matchesAmount = tx.amount.toString().includes(normalizedQuery);
         if (!matchesDesc && !matchesCategory && !matchesNotes && !matchesAmount) {
           return false;
         }
@@ -947,13 +969,12 @@ export const App: React.FC = () => {
       }
 
       return true;
-    }).sort((a, b) => new Date(b.date).getTime() - new Date(a.date).getTime() || b.createdAt - a.createdAt);
-  }, [dataState.transactions, searchQuery, selectedModeFilter, selectedTypeFilter, selectedCategoryFilter, selectedMonthFilter, selectedBannerFilter]);
+    }).sort(compareTransactionsByDateDesc);
+  }, [dataState.transactions, deferredSearchQuery, selectedModeFilter, selectedTypeFilter, selectedCategoryFilter, selectedMonthFilter, selectedBannerFilter]);
 
-  // Upcoming recurring expenses & income templates for notifications & reminders
-  const upcomingRecurring = useMemo(() => {
+  // Split recurring index (rebuilds only on transaction changes) from due-status evaluation (O(R) on date rollover)
+  const recurringIndex = useMemo(() => {
     const recurringMap = new Map<string, Transaction>();
-    // Track latest completed payment date and amount per normalized key, plus all completed dates
     const latestPaymentMap = new Map<string, { date: string; amount: number; description: string }>();
     const completedDatesMap = new Map<string, Set<string>>();
 
@@ -980,14 +1001,23 @@ export const App: React.FC = () => {
       }
     });
 
-    return Array.from(recurringMap.values()).map(item => {
+    return {
+      items: Array.from(recurringMap.entries()).map(([key, item]) => ({
+        key,
+        item,
+        latestPayment: latestPaymentMap.get(key),
+        completedDates: completedDatesMap.get(key)
+      }))
+    };
+  }, [dataState.transactions]);
+
+  // Upcoming recurring expenses & income templates for notifications & reminders
+  const upcomingRecurring = useMemo(() => {
+    return recurringIndex.items.map(({ item, latestPayment, completedDates }) => {
       const isAsNeeded = item.recurrence === 'as_needed';
       const isWeek = item.recurrence === 'weekly' || item.recurrence === 'biweekly';
       const isMonth = item.recurrence === 'monthly';
-      const key = normalizeRecurringKey(item.description, item.descriptionTemplate);
-      const latestPayment = latestPaymentMap.get(key);
       const latestPaymentDate = latestPayment?.date;
-      const completedDates = completedDatesMap.get(key);
 
       if (isAsNeeded) {
         return {
@@ -999,10 +1029,11 @@ export const App: React.FC = () => {
       }
 
       const baseDueDate = item.nextDueDate || getNextFutureDueDate(
-        item.date, 
+        item.date,
         item.recurrence!,
         isWeek ? item.recurrenceDayOfWeek : undefined,
-        isMonth ? item.recurrenceDayOfMonth : undefined
+        isMonth ? item.recurrenceDayOfMonth : undefined,
+        todayDateStr
       );
 
       // Reconcile against latest payment and advance past any due date that already has a completed record
@@ -1015,7 +1046,7 @@ export const App: React.FC = () => {
         isMonth ? item.recurrenceDayOfMonth : undefined
       );
 
-      const dueInfo = getRecurrenceDueInfo(effectiveDueDate, undefined, liveTick);
+      const dueInfo = getRecurrenceDueInfo(effectiveDueDate, todayDateStr);
       return {
         item,
         effectiveDueDate,
@@ -1028,7 +1059,7 @@ export const App: React.FC = () => {
       if (!b.effectiveDueDate) return -1;
       return a.effectiveDueDate.localeCompare(b.effectiveDueDate);
     });
-  }, [dataState.transactions, liveTick]);
+  }, [recurringIndex, todayDateStr]);
 
   // Group transactions by Date (like Google Keep notes format)
   const groupedTransactions = useMemo(() => {
@@ -1052,13 +1083,7 @@ export const App: React.FC = () => {
     });
 
     dateMap.forEach((items, dateStr) => {
-      // format display date e.g. "Oct 28, 2026"
-      const parts = dateStr.split('-');
-      let displayDate = dateStr;
-      if (parts.length === 3) {
-        const dObj = new Date(parseInt(parts[0]), parseInt(parts[1]) - 1, parseInt(parts[2]));
-        displayDate = dObj.toLocaleDateString('en-US', { month: 'short', day: 'numeric', year: 'numeric' });
-      }
+      const displayDate = formatGroupDisplayDate(dateStr);
 
       let dayIncome = 0;
       let dayExpense = 0;
@@ -1092,6 +1117,62 @@ export const App: React.FC = () => {
     return groups;
   }, [filteredTransactions]);
 
+  const paginatedFeed = useMemo(
+    () => sliceGroupedTransactionsByBudget(groupedTransactions, visibleTxBudget),
+    [groupedTransactions, visibleTxBudget]
+  );
+
+  // Automatic incremental loading via IntersectionObserver when scrolling near the bottom sentinel
+  useEffect(() => {
+    if (paginatedFeed.remainingTxCount <= 0) return;
+    if (typeof IntersectionObserver === 'undefined') return;
+    const sentinel = feedLoadMoreSentinelRef.current;
+    if (!sentinel) return;
+
+    const observer = new IntersectionObserver(
+      (entries) => {
+        if (entries.some(entry => entry.isIntersecting)) {
+          setVisibleTxBudget(prev => prev + FEED_PAGE_SIZE);
+        }
+      },
+      { rootMargin: '320px 0px' }
+    );
+    observer.observe(sentinel);
+    return () => observer.disconnect();
+  }, [paginatedFeed.remainingTxCount, paginatedFeed.visibleGroups.length]);
+
+  // Memoized O(1) lookup maps and banner counts
+  const paymentModeById = useMemo(() => {
+    const map = new Map<string, PaymentMode>();
+    dataState.paymentModes.forEach(m => map.set(m.id, m));
+    return map;
+  }, [dataState.paymentModes]);
+
+  const bannerById = useMemo(() => {
+    const map = new Map<string, Banner>();
+    (dataState.banners || []).forEach(b => map.set(b.id, b));
+    return map;
+  }, [dataState.banners]);
+
+  const bannerCounts = useMemo(() => {
+    const counts = new Map<string, number>();
+    dataState.transactions.forEach(tx => {
+      if (!tx.bannerIds || tx.bannerIds.length === 0) return;
+      const seen = new Set<string>();
+      tx.bannerIds.forEach(id => {
+        if (seen.has(id)) return;
+        seen.add(id);
+        counts.set(id, (counts.get(id) ?? 0) + 1);
+      });
+    });
+    return counts;
+  }, [dataState.transactions]);
+
+  const selectedTransactionsForExport = useMemo(() => {
+    if (!isKeepExportOpen) return EMPTY_TX_ARRAY;
+    return dataState.transactions.filter(tx => selectedTxIds.has(tx.id));
+  }, [isKeepExportOpen, dataState.transactions, selectedTxIds]);
+
   // Unique banners present in the current filtered feed (for multi-track vertical lines)
   const activeFeedBanners = useMemo(() => {
     if (bannerLineMode === 'off') return [];
@@ -1111,7 +1192,8 @@ export const App: React.FC = () => {
 
     // Custom mode: only show user-selected banners
     if (bannerLineMode === 'custom') {
-      return allBanners.filter(b => customBannerLineIds.includes(b.id));
+      const customSet = new Set(customBannerLineIds);
+      return allBanners.filter(b => customSet.has(b.id));
     }
 
     // 'all' mode: show banners present in current filtered transactions
@@ -1126,12 +1208,19 @@ export const App: React.FC = () => {
     return allBanners.filter(b => bannerSet.has(b.id));
   }, [filteredTransactions, dataState.banners, dataState.transactions, selectedBannerFilter, bannerLineMode, customBannerLineIds]);
 
+  const activeFeedBannerIds = useMemo(
+    () => new Set(activeFeedBanners.map(b => b.id)),
+    [activeFeedBanners]
+  );
+
   // Summary Metrics
   const metrics = useMemo(() => {
     let totalExpense = 0;
     let totalIncome = 0;
     let totalTransfers = 0;
     let transferFees = 0;
+    let incomeCount = 0;
+    let expenseCount = 0;
 
     const modeSpending: Record<string, number> = {};
     dataState.paymentModes.forEach(m => {
@@ -1143,11 +1232,13 @@ export const App: React.FC = () => {
 
       if (t.type === 'expense') {
         totalExpense += t.amount;
+        expenseCount++;
         if (modeSpending[t.paymentModeId] !== undefined) {
           modeSpending[t.paymentModeId] += t.amount;
         }
       } else if (t.type === 'income') {
         totalIncome += t.amount;
+        incomeCount++;
       } else if (t.type === 'transfer') {
         totalTransfers += t.amount;
         if (t.fee) {
@@ -1165,9 +1256,11 @@ export const App: React.FC = () => {
       totalIncome,
       totalTransfers,
       transferFees,
+      incomeCount,
+      expenseCount,
       modeSpending
     };
-  }, [dataState]);
+  }, [dataState.transactions, dataState.paymentModes]);
 
   const desktopHeaderActions = useMemo(() => [
     {
@@ -1440,7 +1533,7 @@ export const App: React.FC = () => {
             onAddNewRecurring={() => {
               setEditingTx({
                 id: '',
-                date: getLocalDateString(liveTick),
+                date: getLocalDateString(),
                 description: '',
                 amount: 0,
                 category: dataState.categories[0] || 'Rent & Housing',
@@ -1460,9 +1553,9 @@ export const App: React.FC = () => {
             <div className="space-y-3.5 md:hidden">
               <VaultFlowSummary
                 totalIncome={metrics.totalIncome}
-                incomeCount={dataState.transactions.filter(t => t.type === 'income' && t.status !== 'cancelled').length}
+                incomeCount={metrics.incomeCount}
                 totalExpense={metrics.totalExpense}
-                expenseCount={dataState.transactions.filter(t => t.type === 'expense' && t.status !== 'cancelled').length}
+                expenseCount={metrics.expenseCount}
                 syncState={syncStatus.state}
               />
 
@@ -1506,6 +1599,8 @@ export const App: React.FC = () => {
                 selectedBannerFilter={selectedBannerFilter}
                 onSelectBanner={(bId) => setSelectedBannerFilter(bId)}
                 transactions={dataState.transactions}
+                bannerCounts={bannerCounts}
+                totalCount={dataState.transactions.length}
                 onManageBanners={() => setIsBannersModalOpen(true)}
               />
 
@@ -1535,7 +1630,7 @@ export const App: React.FC = () => {
               +${metrics.totalIncome.toFixed(2)}
             </div>
             <p className="text-[11px] text-[var(--text-secondary)] mt-1">
-              {dataState.transactions.filter(t => t.type === 'income' && t.status !== 'cancelled').length} income deposits
+              {metrics.incomeCount} income deposits
             </p>
           </div>
 
@@ -1551,7 +1646,7 @@ export const App: React.FC = () => {
               -${metrics.totalExpense.toFixed(2)}
             </div>
             <p className="text-[11px] text-[var(--text-secondary)] mt-1">
-              {dataState.transactions.filter(t => t.type === 'expense' && t.status !== 'cancelled').length} recorded expenses
+              {metrics.expenseCount} recorded expenses
             </p>
           </div>
 
@@ -1660,7 +1755,7 @@ export const App: React.FC = () => {
             All Banners
           </button>
           {(dataState.banners || []).map(banner => {
-            const count = dataState.transactions.filter(t => t.bannerIds?.includes(banner.id)).length;
+            const count = bannerCounts.get(banner.id) ?? 0;
             const isSelected = selectedBannerFilter === banner.id;
             return (
               <button
@@ -2330,11 +2425,11 @@ export const App: React.FC = () => {
 
                 {/* Right side: Date Headers and Transaction Cards */}
                 <div className="flex-1 min-w-0 space-y-6">
-                  {groupedTransactions.map((group) => {
+                  {paginatedFeed.visibleGroups.map((group) => {
                     const allDaySelected = group.items.length > 0 && group.items.every(t => selectedTxIds.has(t.id));
                     const someDaySelected = group.items.some(t => selectedTxIds.has(t.id)) && !allDaySelected;
                     return (
-                    <div key={group.date} className="space-y-2.5">
+                    <div key={group.date} className="feed-day-group space-y-2.5">
                       {/* Date Header Group with Day Total */}
                       <div className="flex items-center justify-between px-2 pt-2">
                         <div className="flex items-center gap-2">
@@ -2383,18 +2478,19 @@ export const App: React.FC = () => {
                       {/* Items in Day */}
                       <div className="space-y-3 relative">
                         {group.items.map((tx) => {
-                          const mode = dataState.paymentModes.find(m => m.id === tx.paymentModeId);
-                          const toMode = tx.toPaymentModeId ? dataState.paymentModes.find(m => m.id === tx.toPaymentModeId) : null;
+                          const mode = paymentModeById.get(tx.paymentModeId);
+                          const toMode = tx.toPaymentModeId ? paymentModeById.get(tx.toPaymentModeId) : null;
                           const isCancelled = tx.status === 'cancelled';
                           const isSelected = selectedTxIds.has(tx.id);
 
-                          // Resolved banner objects for this transaction
+                          // Resolved banner objects for this transaction (O(1) map lookup)
                           const txBanners = (tx.bannerIds || [])
-                            .map(bId => (dataState.banners || []).find(b => b.id === bId))
+                            .map(bId => bannerById.get(bId))
                             .filter((b): b is Banner => Boolean(b));
 
-                          // Filter banners that are currently active in multi-track
-                          const activeTxBanners = txBanners.filter(b => activeFeedBanners.some(ab => ab.id === b.id));
+                          // Filter banners that are currently active in multi-track (O(1) set lookup)
+                          const activeTxBanners = txBanners.filter(b => activeFeedBannerIds.has(b.id));
+                          const activeTxBannerIds = new Set(activeTxBanners.map(b => b.id));
 
                           // Build multi-color gradient style for left edge stripe
                           const leftEdgeStyle: React.CSSProperties = {};
@@ -2424,7 +2520,7 @@ export const App: React.FC = () => {
                                   }}
                                 >
                                   {activeFeedBanners.map((banner, bIdx) => {
-                                    const isLinked = activeTxBanners.some(b => b.id === banner.id);
+                                    const isLinked = activeTxBannerIds.has(banner.id);
                                     if (!isLinked) return null;
 
                                     const lineLeftPx = bIdx * 18 + 10;
@@ -2466,9 +2562,9 @@ export const App: React.FC = () => {
                                 </div>
                               )}
 
-                              {/* Transaction Card */}
+                              {/* Transaction Card (GPU-safe surface without per-row backdrop-filter) */}
                               <div
-                                className={`apple-card apple-card-interactive p-3.5 sm:p-4 flex flex-1 flex-col justify-between gap-3 relative transition-all overflow-hidden ${
+                                className={`feed-tx-card apple-card-interactive p-3.5 sm:p-4 flex flex-1 flex-col justify-between gap-3 relative transition-all overflow-hidden ${
                                   isCancelled ? 'opacity-55' : ''
                                 } ${
                                   isSelected ? 'ring-2 ring-[var(--accent)] bg-[var(--accent-bg)]/30' : ''
@@ -2612,7 +2708,7 @@ export const App: React.FC = () => {
                                       )}
 
                                       {tx.recurrence && tx.recurrence !== 'none' && (() => {
-                                        const dueInfo = getRecurrenceDueInfo(tx.nextDueDate, undefined, liveTick);
+                                        const dueInfo = getRecurrenceDueInfo(tx.nextDueDate, todayDateStr);
                                         if (!dueInfo) return null;
                                         if (dueInfo.isOverdue) {
                                           return (
@@ -2698,6 +2794,25 @@ export const App: React.FC = () => {
                     </div>
                     );
                   })}
+
+                  {/* Incremental Day-Group Pagination Footer */}
+                  {paginatedFeed.remainingTxCount > 0 && (
+                    <div
+                      ref={feedLoadMoreSentinelRef}
+                      className="pt-2 pb-4 flex flex-col items-center justify-center gap-2"
+                    >
+                      <p className="text-[11px] text-[var(--text-secondary)] font-mono">
+                        Showing {paginatedFeed.visibleTxCount} of {paginatedFeed.totalTxCount} transactions
+                      </p>
+                      <button
+                        type="button"
+                        onClick={() => setVisibleTxBudget(prev => prev + FEED_PAGE_SIZE)}
+                        className="apple-btn apple-btn-secondary text-xs font-semibold px-4 py-2"
+                      >
+                        Load more ({paginatedFeed.remainingTxCount} remaining)
+                      </button>
+                    </div>
+                  )}
                 </div>
               </div>
             );
@@ -2823,14 +2938,14 @@ export const App: React.FC = () => {
       <RepeatDateModal
         isOpen={Boolean(repeatDateTx)}
         transaction={repeatDateTx}
-        todayStr={getLocalDateString(liveTick)}
+        todayStr={todayDateStr}
         onClose={() => setRepeatDateTx(null)}
         onConfirm={handleRepeatTransactionOnDate}
       />
 
       <KeepExportModal
         isOpen={isKeepExportOpen}
-        transactions={dataState.transactions.filter(tx => selectedTxIds.has(tx.id))}
+        transactions={selectedTransactionsForExport}
         paymentModes={dataState.paymentModes}
         onClose={() => setIsKeepExportOpen(false)}
         onCopied={(count) => {

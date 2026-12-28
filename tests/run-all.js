@@ -31,6 +31,7 @@ const testFiles = [
   'path:/tier2-boundary/recurrence-boundaries.test.js',
   'path:/tier2-boundary/corrupt-backup-parsing.test.js',
   'path:/tier2-boundary/keep-parser-edge-cases.test.js',
+  'path:/tier2-boundary/feed-search-and-pagination.test.js',
 
   // Tier 3: Cross-Feature Interactions
   'path:/tier3-interactions/cross-feature-workflows.test.js',

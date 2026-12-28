@@ -8,6 +8,8 @@ interface BannerFilterChipsProps {
   selectedBannerFilter: string;
   onSelectBanner: (bannerId: string) => void;
   transactions: Transaction[];
+  bannerCounts?: Map<string, number>;
+  totalCount?: number;
   onManageBanners?: () => void;
 }
 
@@ -16,9 +18,11 @@ export const BannerFilterChips: React.FC<BannerFilterChipsProps> = ({
   selectedBannerFilter,
   onSelectBanner,
   transactions,
+  bannerCounts,
+  totalCount: totalCountProp,
   onManageBanners
 }) => {
-  const totalCount = transactions.length;
+  const totalCount = totalCountProp ?? transactions.length;
 
   return (
     <div className="flex items-center gap-2 overflow-x-auto pb-1 scrollbar-none select-none" role="group" aria-label="Filter by banner">
@@ -44,7 +48,9 @@ export const BannerFilterChips: React.FC<BannerFilterChipsProps> = ({
 
       {/* Individual Banners */}
       {banners.map((banner) => {
-        const count = transactions.filter((t) => t.bannerIds?.includes(banner.id)).length;
+        const count = bannerCounts
+          ? (bannerCounts.get(banner.id) ?? 0)
+          : transactions.filter((t) => t.bannerIds?.includes(banner.id)).length;
         const isSelected = selectedBannerFilter === banner.id;
 
         return (

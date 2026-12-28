@@ -154,4 +154,31 @@ describe('Tier 1: Localized Timezone System & Live Focus/Visibility Recalculatio
     const formattedNy = tzModule.formatLocalizedDateTime(testTime, 'America/New_York');
     assert.ok(formattedNy.includes('Oct 31, 2026') || formattedNy.includes('31 Oct 2026') || formattedNy.includes('8:09'));
   });
+
+  it('should support subscribeLiveTicker, cache Intl formatters, handle invalid timezones, and bound next-midnight delay (#3A, #8A)', async () => {
+    const tzModule = await getTimezoneModule();
+    const liveTickerModule = await getLiveTickerModule();
+
+    // subscribeLiveTicker receives manual ticks and cleanly unsubscribes
+    let received = [];
+    const unsub = liveTickerModule.subscribeLiveTicker((now) => received.push(now));
+    liveTickerModule.triggerLiveTick(111);
+    unsub();
+    liveTickerModule.triggerLiveTick(222);
+    assert.deepEqual(received, [111]);
+
+    // Invalid timezone falls back cleanly without throwing or poisoning valid cache
+    const fallback = tzModule.getLocalDateString(Date.UTC(2026, 9, 31, 12, 0, 0), 'Invalid/Timezone_Name');
+    assert.match(fallback, /^\d{4}-\d{2}-\d{2}$/);
+    const valid = tzModule.getLocalDateString(Date.UTC(2026, 9, 31, 23, 0, 0), 'Australia/Sydney');
+    assert.equal(valid, '2026-11-01');
+
+    // getMsUntilNextLocalMidnight stays bounded between 1s and 1 hour
+    const delayMidday = tzModule.getMsUntilNextLocalMidnight('Australia/Sydney', Date.UTC(2026, 10, 1, 1, 0, 0));
+    assert.ok(delayMidday >= 1000 && delayMidday <= 3_600_000, `Expected bounded delay, got ${delayMidday}`);
+
+    // 23:59:50 Sydney (12:59:50 UTC Oct 31 for AEDT +11) => ~10.15s until midnight
+    const delayNearMidnight = tzModule.getMsUntilNextLocalMidnight('Australia/Sydney', Date.UTC(2026, 9, 31, 12, 59, 50));
+    assert.ok(delayNearMidnight >= 9000 && delayNearMidnight <= 12000, `Expected ~10s delay near midnight, got ${delayNearMidnight}`);
+  });
 });

@@ -1,6 +1,12 @@
 import type { RecurrenceRule, Transaction } from '../types/expense';
 import { getLocalDateString } from './timezone';
 
+const dueDateFormatter = new Intl.DateTimeFormat('en-US', {
+  month: 'short',
+  day: 'numeric',
+  year: 'numeric'
+});
+
 export const WEEKDAYS = [
   { value: 0, label: 'Sunday', short: 'Sun' },
   { value: 1, label: 'Monday', short: 'Mon' },
@@ -174,7 +180,7 @@ export function getRecurrenceDueInfo(
     isOverdue: diffDays < 0,
     isDueToday: diffDays === 0,
     isDueSoon: diffDays > 0 && diffDays <= 7,
-    formattedDueDate: due.toLocaleDateString('en-US', { month: 'short', day: 'numeric', year: 'numeric' })
+    formattedDueDate: dueDateFormatter.format(due)
   };
 }
 

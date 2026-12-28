@@ -1,9 +1,46 @@
-import React from 'react';
+import React, { useEffect, useState } from 'react';
 import { SKY_PALETTES } from './atmosphereService';
 import { useResponsiveUi } from './ResponsiveUiContext';
 
-export const ResponsiveAtmosphere: React.FC = () => {
+const STAR_PARTICLES = Array.from({ length: 32 }, (_, i) => ({
+  key: i,
+  top: `${(i * 19 + 7) % 72}%`,
+  left: `${(i * 31 + 11) % 94}%`,
+  width: `${(i % 2) + 1.5}px`,
+  height: `${(i % 2) + 1.5}px`,
+  animationDelay: `${(i % 7) * 0.6}s`,
+}));
+
+const RAIN_PARTICLES = Array.from({ length: 24 }, (_, i) => ({
+  key: i,
+  left: `${(i * 4.3) % 100}%`,
+  animationDuration: `${0.95 + (i % 4) * 0.15}s`,
+  animationDelay: `${(i % 9) * 0.12}s`,
+}));
+
+const SNOW_PARTICLES = Array.from({ length: 20 }, (_, i) => ({
+  key: i,
+  left: `${(i * 5.2) % 100}%`,
+  width: `${(i % 3) + 2.5}px`,
+  height: `${(i % 3) + 2.5}px`,
+  animationDuration: `${6 + (i % 4)}s`,
+  animationDelay: `${(i % 6) * 0.8}s`,
+}));
+
+export const ResponsiveAtmosphere: React.FC = React.memo(() => {
   const { isActive, isReducedMotion, timeOfDay, weather, config } = useResponsiveUi();
+  const [isPaused, setIsPaused] = useState<boolean>(
+    () => typeof document !== 'undefined' && Boolean(document.hidden)
+  );
+
+  useEffect(() => {
+    if (!isActive || typeof document === 'undefined') return;
+    const handleVisibility = () => setIsPaused(Boolean(document.hidden));
+    handleVisibility();
+    document.addEventListener('visibilitychange', handleVisibility);
+    return () => document.removeEventListener('visibilitychange', handleVisibility);
+  }, [isActive]);
+
   if (!isActive) return null;
 
   const palette = SKY_PALETTES[timeOfDay] || SKY_PALETTES.dusk;
@@ -17,6 +54,7 @@ export const ResponsiveAtmosphere: React.FC = () => {
   return (
     <div
       className="rui-atmosphere fixed inset-0 pointer-events-none -z-10 overflow-hidden select-none"
+      data-paused={isPaused ? 'true' : undefined}
       aria-hidden="true"
     >
       {/* Base painterly sky gradient */}
@@ -69,16 +107,16 @@ export const ResponsiveAtmosphere: React.FC = () => {
       {/* Night stars (only when clear or partly cloudy) */}
       {fxEnabled && timeOfDay === 'night' && !isRain && !isOvercast && (
         <div className="absolute inset-0">
-          {Array.from({ length: 32 }).map((_, i) => (
+          {STAR_PARTICLES.map((p) => (
             <div
-              key={i}
+              key={p.key}
               className="absolute rounded-full bg-white rui-animate-star"
               style={{
-                top: `${(i * 19 + 7) % 72}%`,
-                left: `${(i * 31 + 11) % 94}%`,
-                width: `${(i % 2) + 1.5}px`,
-                height: `${(i % 2) + 1.5}px`,
-                animationDelay: `${(i % 7) * 0.6}s`,
+                top: p.top,
+                left: p.left,
+                width: p.width,
+                height: p.height,
+                animationDelay: p.animationDelay,
               }}
             />
           ))}
@@ -88,14 +126,14 @@ export const ResponsiveAtmosphere: React.FC = () => {
       {/* Subtle angled rain streaks */}
       {fxEnabled && isRain && (
         <div className="absolute inset-0 opacity-45">
-          {Array.from({ length: 24 }).map((_, i) => (
+          {RAIN_PARTICLES.map((p) => (
             <div
-              key={i}
+              key={p.key}
               className="absolute w-[1px] h-14 rounded-full bg-white/60 rui-animate-rain"
               style={{
-                left: `${(i * 4.3) % 100}%`,
-                animationDuration: `${0.95 + (i % 4) * 0.15}s`,
-                animationDelay: `${(i % 9) * 0.12}s`,
+                left: p.left,
+                animationDuration: p.animationDuration,
+                animationDelay: p.animationDelay,
               }}
             />
           ))}
@@ -105,16 +143,16 @@ export const ResponsiveAtmosphere: React.FC = () => {
       {/* Soft snow drift */}
       {fxEnabled && isSnow && (
         <div className="absolute inset-0 opacity-70">
-          {Array.from({ length: 20 }).map((_, i) => (
+          {SNOW_PARTICLES.map((p) => (
             <div
-              key={i}
+              key={p.key}
               className="absolute rounded-full bg-white/85 blur-[0.5px] rui-animate-snow"
               style={{
-                left: `${(i * 5.2) % 100}%`,
-                width: `${(i % 3) + 2.5}px`,
-                height: `${(i % 3) + 2.5}px`,
-                animationDuration: `${6 + (i % 4)}s`,
-                animationDelay: `${(i % 6) * 0.8}s`,
+                left: p.left,
+                width: p.width,
+                height: p.height,
+                animationDuration: p.animationDuration,
+                animationDelay: p.animationDelay,
               }}
             />
           ))}
@@ -143,4 +181,6 @@ export const ResponsiveAtmosphere: React.FC = () => {
       </svg>
     </div>
   );
-};
+});
+
+ResponsiveAtmosphere.displayName = 'ResponsiveAtmosphere';

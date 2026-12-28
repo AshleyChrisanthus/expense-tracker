@@ -1,16 +1,22 @@
 import { describe, it, beforeEach } from 'node:test';
 import assert from 'node:assert/strict';
+import fs from 'node:fs';
+import path from 'node:path';
 import { getThemeModule, resetDatabase } from '../helpers/setup.js';
 import {
   calculateSolarTimeOfDay,
   getGeolocationErrorMessage,
+  getLocationLocalTimeLabel,
+  getMsUntilNextMinute,
   getSkyPolarity,
+  isWeatherCacheFresh,
   loadResponsiveUiConfig,
   resolveCityName,
   reverseGeocodeLocation,
   saveResponsiveUiConfig,
   DEFAULT_RESPONSIVE_UI_CONFIG,
   RESPONSIVE_UI_CONFIG_KEY,
+  WEATHER_CACHE_TTL_MS,
 } from '../../src/responsive-ui/atmosphereService.ts';
 
 describe('Tier 1: Responsive UI Mode & Solar Atmosphere', () => {
@@ -212,5 +218,66 @@ describe('Tier 1: Responsive UI Mode & Solar Atmosphere', () => {
       getGeolocationErrorMessage(new Error('unknown')),
       'Unable to detect your location.'
     );
+  });
+
+  it('caches weather TTL checks, aligns minute ticks, formats cached local time, caches reverse geocoding only on ok, and pauses hidden-tab atmosphere (#11A)', async () => {
+    const nowMs = 1_700_000_000_000;
+    assert.equal(isWeatherCacheFresh({ fetchedAt: nowMs - 1000 }, nowMs, WEATHER_CACHE_TTL_MS), true);
+    assert.equal(isWeatherCacheFresh({ fetchedAt: nowMs - WEATHER_CACHE_TTL_MS - 1 }, nowMs, WEATHER_CACHE_TTL_MS), false);
+    assert.equal(isWeatherCacheFresh({ fetchedAt: nowMs + 1000 }, nowMs, WEATHER_CACHE_TTL_MS), false);
+    assert.equal(isWeatherCacheFresh(null, nowMs), false);
+
+    assert.equal(getMsUntilNextMinute(60_000), 60_000);
+    assert.equal(getMsUntilNextMinute(60_000 + 15_000), 45_000);
+
+    const utcLabel = getLocationLocalTimeLabel(0, new Date('2026-12-03T14:05:00Z'));
+    assert.ok(utcLabel.day.length > 0);
+    assert.equal(utcLabel.monthDay, 'Dec 3');
+    assert.equal(utcLabel.time, '2:05 PM');
+
+    const localLabel = getLocationLocalTimeLabel(undefined, new Date('2026-12-03T14:05:00Z'));
+    assert.ok(localLabel.day.length > 0 && localLabel.monthDay.length > 0 && localLabel.time.length > 0);
+
+    // Verify reverseGeocodeLocation caches ok responses and never caches failures
+    const originalFetch = globalThis.fetch;
+    let fetchCount = 0;
+    try {
+      globalThis.fetch = async () => {
+        fetchCount++;
+        return {
+          ok: true,
+          json: async () => ({ city: 'Hobart', principalSubdivision: 'Tasmania', countryName: 'Australia' }),
+        };
+      };
+      const first = await reverseGeocodeLocation(-42.8821, 147.3272, 'Local');
+      const second = await reverseGeocodeLocation(-42.8821, 147.3272, 'Local');
+      assert.equal(first.name, 'Hobart');
+      assert.equal(second.name, 'Hobart');
+      assert.equal(fetchCount, 1, 'Successful reverse geocode should be served from cache on second call');
+
+      globalThis.fetch = async () => {
+        fetchCount++;
+        return { ok: false };
+      };
+      const fail1 = await reverseGeocodeLocation(12.34, 56.78, 'Fallback');
+      const fail2 = await reverseGeocodeLocation(12.34, 56.78, 'Fallback');
+      assert.equal(fail1.name, 'Fallback');
+      assert.equal(fail2.name, 'Fallback');
+      assert.equal(fetchCount, 3, 'Failed reverse geocode responses must not be cached');
+    } finally {
+      globalThis.fetch = originalFetch;
+    }
+
+    const ruiCss = fs.readFileSync(path.resolve(process.cwd(), 'src/responsive-ui/responsive-ui.css'), 'utf8');
+    assert.ok(ruiCss.includes('.rui-atmosphere[data-paused="true"] *'), 'CSS must pause atmosphere animations when hidden');
+    assert.ok(ruiCss.includes('animation-play-state: paused'), 'CSS pause rule must set animation-play-state: paused');
+
+    const bannerSrc = fs.readFileSync(path.resolve(process.cwd(), 'src/responsive-ui/ResponsiveAmbientBanner.tsx'), 'utf8');
+    assert.equal(bannerSrc.includes('setInterval('), false, 'ResponsiveAmbientBanner must not use 1-second setInterval');
+    assert.ok(bannerSrc.includes('getMsUntilNextMinute'), 'ResponsiveAmbientBanner must align to minute boundary');
+
+    const atmoSrc = fs.readFileSync(path.resolve(process.cwd(), 'src/responsive-ui/ResponsiveAtmosphere.tsx'), 'utf8');
+    assert.ok(atmoSrc.includes('React.memo'), 'ResponsiveAtmosphere must be wrapped in React.memo');
+    assert.ok(atmoSrc.includes('data-paused='), 'ResponsiveAtmosphere must toggle data-paused on hidden tabs');
   });
 });

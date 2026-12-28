@@ -1,13 +1,15 @@
 import { useState, useEffect } from 'react';
+import { getLocalDateString, getMsUntilNextLocalMidnight } from '../utils/timezone';
 
 type TickListener = (now: number) => void;
 
 const listeners = new Set<TickListener>();
+const wakeListeners = new Set<TickListener>();
 let intervalId: ReturnType<typeof setInterval> | null = null;
 let isListenersInitialized = false;
 
 /**
- * Notify all registered ticker subscribers with the current timestamp.
+ * Notify all registered ticker and date-key wake subscribers with the current timestamp.
  */
 export function triggerLiveTick(customNow?: number): void {
   const now = customNow ?? Date.now();
@@ -16,6 +18,13 @@ export function triggerLiveTick(customNow?: number): void {
       listener(now);
     } catch (e) {
       console.error('Error in live ticker subscriber:', e);
+    }
+  });
+  wakeListeners.forEach(listener => {
+    try {
+      listener(now);
+    } catch (e) {
+      console.error('Error in date-key wake subscriber:', e);
     }
   });
 }
@@ -70,8 +79,85 @@ function initVisibilityListeners(): void {
     document.addEventListener('visibilitychange', handleWake);
   }
 
-  window.addEventListener('focus', handleWake);
-  window.addEventListener('pageshow', handleWake);
+  if (typeof window.addEventListener === 'function') {
+    window.addEventListener('focus', handleWake);
+    window.addEventListener('pageshow', handleWake);
+  }
+}
+
+/**
+ * Subscribe directly to the shared live ticker without triggering React re-renders.
+ * Returns an unsubscribe cleanup function.
+ */
+export function subscribeLiveTicker(listener: TickListener): () => void {
+  initVisibilityListeners();
+  listeners.add(listener);
+
+  if (listeners.size === 1) {
+    startTicker();
+  }
+
+  return () => {
+    listeners.delete(listener);
+    if (listeners.size === 0) {
+      stopTicker();
+    }
+  };
+}
+
+/**
+ * React hook that returns the active timezone's local calendar date ('YYYY-MM-DD').
+ * Re-renders ONLY when the date key actually changes (exact midnight rollover in the user's
+ * timezone, tab resume/focus across midnight, or timezone preference change).
+ * Schedules a single visibility-aware setTimeout aligned to next local midnight (capped at 1 hour).
+ */
+export function useLocalDateKey(): string {
+  const [dateKey, setDateKey] = useState<string>(() => getLocalDateString());
+
+  useEffect(() => {
+    initVisibilityListeners();
+    let midnightTimer: ReturnType<typeof setTimeout> | null = null;
+
+    const clearMidnightTimer = () => {
+      if (midnightTimer !== null) {
+        clearTimeout(midnightTimer);
+        midnightTimer = null;
+      }
+    };
+
+    const syncDateKey = (customNow?: number) => {
+      const next = getLocalDateString(customNow);
+      setDateKey(prev => (prev === next ? prev : next));
+    };
+
+    const scheduleNextMidnight = () => {
+      clearMidnightTimer();
+      if (typeof window === 'undefined') return;
+      if (typeof document !== 'undefined' && document.hidden) return;
+      midnightTimer = setTimeout(() => {
+        syncDateKey();
+        scheduleNextMidnight();
+      }, getMsUntilNextLocalMidnight());
+      if (midnightTimer && typeof (midnightTimer as any).unref === 'function') {
+        (midnightTimer as any).unref();
+      }
+    };
+
+    const onWake: TickListener = (now) => {
+      syncDateKey(now);
+      scheduleNextMidnight();
+    };
+
+    wakeListeners.add(onWake);
+    scheduleNextMidnight();
+
+    return () => {
+      clearMidnightTimer();
+      wakeListeners.delete(onWake);
+    };
+  }, []);
+
+  return dateKey;
 }
 
 /**
@@ -79,33 +165,23 @@ function initVisibilityListeners(): void {
  * 1. Instantly whenever the browser tab or PWA window gains focus / becomes visible.
  * 2. Every 60 seconds while the app remains in view.
  *
+ * Pass `enabled = false` to skip subscribing when live ticks are not needed.
+ *
  * Resource consumption:
- * - 0% CPU and 0 battery when hidden in background.
+ * - 0% CPU and 0 battery when hidden in background or disabled.
  * - Single shared interval across the entire application.
  */
-export function useLiveTicker(): number {
+export function useLiveTicker(enabled: boolean = true): number {
   const [currentTime, setCurrentTime] = useState<number>(() => Date.now());
 
   useEffect(() => {
-    initVisibilityListeners();
+    if (!enabled) return;
 
-    const onTick: TickListener = (now) => {
+    setCurrentTime(Date.now());
+    return subscribeLiveTicker((now) => {
       setCurrentTime(now);
-    };
-
-    listeners.add(onTick);
-
-    if (listeners.size === 1) {
-      startTicker();
-    }
-
-    return () => {
-      listeners.delete(onTick);
-      if (listeners.size === 0) {
-        stopTicker();
-      }
-    };
-  }, []);
+    });
+  }, [enabled]);
 
   return currentTime;
 }

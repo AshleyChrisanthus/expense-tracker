@@ -223,6 +223,19 @@ body {
   transition: transform var(--transition), box-shadow var(--transition), border-color var(--transition);
 }
 
+/* GPU-safe feed card surface (omits per-row backdrop-filter to prevent scroll/paint stalls) */
+.feed-day-group {
+  content-visibility: auto;
+  contain-intrinsic-size: 0 360px;
+}
+
+.feed-tx-card {
+  background-color: var(--card-bg);
+  border: 1px solid var(--card-border);
+  border-radius: var(--radius-lg);
+  transition: transform var(--transition), box-shadow var(--transition), border-color var(--transition);
+}
+
 .apple-card-interactive:hover {
   transform: translateY(-2px);
   box-shadow: var(--shadow-md);
@@ -333,7 +346,8 @@ select optgroup {
   .glass-panel,
   .glass-modal,
   .glass-subtle,
-  .apple-card {
+  .apple-card,
+  .feed-tx-card {
     background-color: Canvas;
     border: 1px solid CanvasText;
     box-shadow: none;
@@ -414,6 +428,7 @@ select optgroup {
   }
 
   .apple-card,
+  .feed-tx-card,
   .apple-card-interactive:hover,
   .apple-btn,
   .apple-btn-primary:hover,

@@ -96,4 +96,35 @@ describe('Tier 1: Banner Line Modes & Multi-Selection Logic', () => {
     selectedIds.clear();
     assert.equal(selectedIds.size, 0);
   });
+
+  it('should deduplicate duplicate bannerIds per transaction when counting and exclude cancelled rows from summary counts (#10A)', () => {
+    const txs = [
+      { ...mockExpense, id: 't1', type: 'expense', status: 'completed', bannerIds: ['b1', 'b1', 'b2'] },
+      { ...mockExpense, id: 't2', type: 'income', status: 'completed', bannerIds: ['b1'] },
+      { ...mockExpense, id: 't3', type: 'income', status: 'cancelled', bannerIds: ['b2'] }
+    ];
+
+    const counts = new Map();
+    let incomeCount = 0;
+    let expenseCount = 0;
+    txs.forEach(tx => {
+      if (tx.bannerIds && tx.bannerIds.length > 0) {
+        const seen = new Set();
+        tx.bannerIds.forEach(id => {
+          if (seen.has(id)) return;
+          seen.add(id);
+          counts.set(id, (counts.get(id) ?? 0) + 1);
+        });
+      }
+      if (tx.status !== 'cancelled') {
+        if (tx.type === 'income') incomeCount++;
+        else if (tx.type === 'expense') expenseCount++;
+      }
+    });
+
+    assert.equal(counts.get('b1'), 2);
+    assert.equal(counts.get('b2'), 2);
+    assert.equal(incomeCount, 1);
+    assert.equal(expenseCount, 1);
+  });
 });

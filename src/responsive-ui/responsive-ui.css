@@ -37,6 +37,22 @@ html[data-mode="responsive-ui"][data-theme="dark"] .glass-panel {
   box-shadow: 0 16px 44px rgba(0, 0, 0, 0.36);
 }
 
+/* GPU-safe feed card surface in Responsive UI mode (omits per-row backdrop-filter) */
+html[data-mode="responsive-ui"] .feed-tx-card {
+  background: rgba(255, 255, 255, 0.86);
+  background-color: rgba(255, 255, 255, 0.86);
+  border: 1px solid rgba(255, 255, 255, 0.78);
+  border-radius: 28px;
+  box-shadow: 0 8px 24px rgba(15, 23, 42, 0.08);
+}
+
+html[data-mode="responsive-ui"][data-theme="dark"] .feed-tx-card {
+  background: rgba(15, 23, 42, 0.84);
+  background-color: rgba(15, 23, 42, 0.84);
+  border: 1px solid rgba(255, 255, 255, 0.14);
+  box-shadow: 0 12px 32px rgba(0, 0, 0, 0.34);
+}
+
 html[data-mode="responsive-ui"] .apple-card {
   border-radius: 28px;
 }
@@ -216,6 +232,10 @@ html[data-mode="responsive-ui"] .apple-input {
   animation: ruiFadeIn 0.22s ease-out both;
 }
 
+.rui-atmosphere[data-paused="true"] * {
+  animation-play-state: paused !important;
+}
+
 .rui-no-scrollbar::-webkit-scrollbar {
   display: none;
 }
@@ -227,6 +247,7 @@ html[data-mode="responsive-ui"] .apple-input {
 /* Forced Colors Mode Support for Responsive UI Surfaces (WCAG 2.2 SC 1.4.11) */
 @media (forced-colors: active) {
   html[data-mode="responsive-ui"] .rui-card,
+  html[data-mode="responsive-ui"] .feed-tx-card,
   html[data-mode="responsive-ui"] .rui-pill,
   html[data-mode="responsive-ui"] .rui-sheet,
   html[data-mode="responsive-ui"] .rui-bubble {

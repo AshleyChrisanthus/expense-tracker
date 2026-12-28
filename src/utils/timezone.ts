@@ -40,17 +40,37 @@ export const COMMON_TIMEZONES: TimeZoneOption[] = [
 ];
 
 export const USER_TIMEZONE_STORAGE_KEY = 'app_user_timezone';
+const MAX_FORMATTER_CACHE_SIZE = 64;
+const formatterCache = new Map<string, Intl.DateTimeFormat>();
 let cachedUserTimezone: string | null = null;
+let cachedSystemTimeZone: string | null = null;
+
+function getCachedFormatter(key: string, create: () => Intl.DateTimeFormat): Intl.DateTimeFormat {
+  const existing = formatterCache.get(key);
+  if (existing) return existing;
+
+  const created = create();
+  if (formatterCache.size >= MAX_FORMATTER_CACHE_SIZE) {
+    const oldestKey = formatterCache.keys().next().value;
+    if (oldestKey !== undefined) {
+      formatterCache.delete(oldestKey);
+    }
+  }
+  formatterCache.set(key, created);
+  return created;
+}
 
 /**
  * Get the system detected browser timezone.
  */
 export function getSystemTimeZone(): string {
+  if (cachedSystemTimeZone) return cachedSystemTimeZone;
   try {
-    return Intl.DateTimeFormat().resolvedOptions().timeZone || 'UTC';
+    cachedSystemTimeZone = Intl.DateTimeFormat().resolvedOptions().timeZone || 'UTC';
   } catch {
-    return 'UTC';
+    cachedSystemTimeZone = 'UTC';
   }
+  return cachedSystemTimeZone;
 }
 
 /**
@@ -119,17 +139,54 @@ export function getLocalDateString(dateInput?: Date | number, tz?: string): stri
   const targetTz = tz || getCachedUserTimeZone();
 
   try {
-    return new Intl.DateTimeFormat('en-CA', {
-      timeZone: targetTz,
-      year: 'numeric',
-      month: '2-digit',
-      day: '2-digit'
-    }).format(d);
+    const formatter = getCachedFormatter(`en-CA|${targetTz}|ymd`, () =>
+      new Intl.DateTimeFormat('en-CA', {
+        timeZone: targetTz,
+        year: 'numeric',
+        month: '2-digit',
+        day: '2-digit'
+      })
+    );
+    return formatter.format(d);
   } catch {
     const y = d.getFullYear();
     const m = String(d.getMonth() + 1).padStart(2, '0');
     const day = String(d.getDate()).padStart(2, '0');
     return `${y}-${m}-${day}`;
+  }
+}
+
+/**
+ * Compute milliseconds until the next local midnight in the active or specified timezone,
+ * capped at 1 hour (3,600,000 ms) so sleep/wake and DST shifts stay accurate without polling every minute.
+ */
+export function getMsUntilNextLocalMidnight(tz?: string, nowMs: number = Date.now()): number {
+  const MAX_DELAY_MS = 3_600_000;
+  const targetTz = tz || getCachedUserTimeZone();
+  const d = new Date(nowMs);
+
+  try {
+    const formatter = getCachedFormatter(`en-US|${targetTz}|hms24`, () =>
+      new Intl.DateTimeFormat('en-US', {
+        timeZone: targetTz,
+        hour12: false,
+        hour: '2-digit',
+        minute: '2-digit',
+        second: '2-digit'
+      })
+    );
+    const parts = formatter.formatToParts(d);
+    const hourPart = Number(parts.find(p => p.type === 'hour')?.value ?? '0');
+    const minPart = Number(parts.find(p => p.type === 'minute')?.value ?? '0');
+    const secPart = Number(parts.find(p => p.type === 'second')?.value ?? '0');
+    const hour = hourPart === 24 ? 0 : hourPart;
+    const elapsedSec = hour * 3600 + minPart * 60 + secPart;
+    const msUntilMidnight = (86400 - elapsedSec) * 1000 + 150;
+    return Math.min(MAX_DELAY_MS, Math.max(1000, msUntilMidnight));
+  } catch {
+    const elapsedSec = d.getHours() * 3600 + d.getMinutes() * 60 + d.getSeconds();
+    const msUntilMidnight = (86400 - elapsedSec) * 1000 + 150;
+    return Math.min(MAX_DELAY_MS, Math.max(1000, msUntilMidnight));
   }
 }
 
@@ -162,7 +219,9 @@ export function formatLocalizedDateTime(
   };
 
   try {
-    return new Intl.DateTimeFormat('en-US', defaultOptions).format(d);
+    const cacheKey = `en-US|${targetTz}|${JSON.stringify(defaultOptions)}`;
+    const formatter = getCachedFormatter(cacheKey, () => new Intl.DateTimeFormat('en-US', defaultOptions));
+    return formatter.format(d);
   } catch {
     return d.toLocaleString();
   }
