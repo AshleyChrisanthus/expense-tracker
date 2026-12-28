@@ -378,11 +378,10 @@ export const App: React.FC = () => {
       setDataState(newState);
     });
 
-    // Check URL fragment for pairing
-    const didPair = syncManager.checkUrlHashForPairing();
-    if (didPair) {
-      setToastMessage('Paired with cloud vault! Synchronizing...');
-      setTimeout(() => setToastMessage(null), 3500);
+    // Check URL fragment for pending pairing request and open explicit confirmation modal
+    const hasPendingPairing = syncManager.checkUrlHashForPairing();
+    if (hasPendingPairing) {
+      setIsSyncModalOpen(true);
     }
 
     return () => {

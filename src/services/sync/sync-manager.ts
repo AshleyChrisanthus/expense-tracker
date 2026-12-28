@@ -6,7 +6,8 @@ import type {
   SyncStatusState,
   SyncTombstone,
   DecryptedSyncPayload,
-  SyncProviderType
+  SyncProviderType,
+  PendingPairingRequest
 } from './types';
 import {
   generateSecretKey,
@@ -19,6 +20,9 @@ import {
   createLockerAdapter,
   DEFAULT_CLOUDFLARE_WORKER_URL,
   probeEndpoint,
+  validateVaultId,
+  validateSecretKey,
+  validateSyncEndpoint,
   type EndpointProbeResult
 } from './backend';
 
@@ -37,6 +41,8 @@ export class SyncManager {
   };
   private statusListeners: Array<(status: SyncStatus) => void> = [];
   private stateChangeListeners: Array<(newState: ExpenseDataState) => void> = [];
+  private pendingPairing: PendingPairingRequest | null = null;
+  private pendingPairingListeners: Array<(pending: PendingPairingRequest | null) => void> = [];
   private debounceTimer: any = null;
   private isSyncing = false;
   private lastSyncAttemptAt = 0;
@@ -237,6 +243,9 @@ export class SyncManager {
   }
 
   async createNewVault(provider: SyncProviderType = 'custom', endpoint?: string): Promise<SyncConfig> {
+    const rawEndpoint = (endpoint ?? this.getDefaultEndpoint()).trim();
+    const cleanEndpoint = provider === 'custom' && rawEndpoint ? validateSyncEndpoint(rawEndpoint) : rawEndpoint;
+
     const vaultId = generateVaultId();
     const secretKey = await generateSecretKey();
     const deviceId = this.getDeviceId();
@@ -246,13 +255,15 @@ export class SyncManager {
       vaultId,
       secretKey,
       provider,
-      customEndpoint: endpoint || this.getDefaultEndpoint(),
+      customEndpoint: cleanEndpoint,
       autoSync: true,
       deviceId,
+      lastSyncedAt: null as unknown as string | undefined,
       lastSyncedEtag: null,
       lastSyncedRevision: null,
       hasPendingLocalChanges: true
     };
+    delete config.lastSyncedAt;
 
     this.saveConfig(config);
 
@@ -271,7 +282,8 @@ export class SyncManager {
   }
 
   updateEndpoint(newEndpoint: string): void {
-    const cleanEndpoint = newEndpoint.trim();
+    const trimmed = (newEndpoint || '').trim();
+    const cleanEndpoint = trimmed ? validateSyncEndpoint(trimmed) : '';
     if (typeof localStorage !== 'undefined') {
       localStorage.setItem('expense_tracker_sync_endpoint_override', cleanEndpoint);
     }
@@ -290,13 +302,19 @@ export class SyncManager {
   }
 
   joinVault(vaultId: string, secretKey: string, provider: SyncProviderType = 'custom', endpoint?: string): SyncConfig {
+    const cleanVaultId = validateVaultId(vaultId);
+    const cleanSecretKey = validateSecretKey(secretKey);
+    const rawEndpoint = (endpoint ?? this.getDefaultEndpoint() ?? DEFAULT_CLOUDFLARE_WORKER_URL).trim();
+    const cleanEndpoint =
+      provider === 'custom' && rawEndpoint ? validateSyncEndpoint(rawEndpoint) : rawEndpoint;
+
     const deviceId = this.getDeviceId();
     const config: SyncConfig = {
       enabled: true,
-      vaultId,
-      secretKey,
+      vaultId: cleanVaultId,
+      secretKey: cleanSecretKey,
       provider,
-      customEndpoint: endpoint || DEFAULT_CLOUDFLARE_WORKER_URL,
+      customEndpoint: cleanEndpoint,
       autoSync: true,
       deviceId,
       lastSyncedEtag: null,
@@ -305,6 +323,77 @@ export class SyncManager {
     };
     this.saveConfig(config);
     return config;
+  }
+
+  getPendingPairing(): PendingPairingRequest | null {
+    return this.pendingPairing ? { ...this.pendingPairing } : null;
+  }
+
+  onPendingPairingChange(fn: (pending: PendingPairingRequest | null) => void): () => void {
+    this.pendingPairingListeners.push(fn);
+    fn(this.getPendingPairing());
+    return () => {
+      this.pendingPairingListeners = this.pendingPairingListeners.filter((l) => l !== fn);
+    };
+  }
+
+  private notifyPendingPairingListeners(): void {
+    const snapshot = this.getPendingPairing();
+    for (const listener of this.pendingPairingListeners) {
+      try {
+        listener(snapshot);
+      } catch (_) {}
+    }
+  }
+
+  clearPendingPairing(): void {
+    this.pendingPairing = null;
+    this.notifyPendingPairingListeners();
+  }
+
+  async confirmPendingPairing(): Promise<void> {
+    const pending = this.pendingPairing;
+    if (!pending) return;
+    this.pendingPairing = null;
+    this.notifyPendingPairingListeners();
+    this.joinVault(pending.vaultId, pending.secretKey, pending.provider, pending.customEndpoint);
+    await this.syncNow();
+  }
+
+  parsePairingInput(raw: string): {
+    vaultId: string;
+    secretKey: string;
+    provider: SyncProviderType;
+    customEndpoint?: string;
+  } | null {
+    if (!raw || typeof raw !== 'string') return null;
+    const trimmed = raw.trim();
+    if (!trimmed) return null;
+
+    if (trimmed.includes('sync=v1:')) {
+      const match = trimmed.match(/sync=v1:([^:&\s#]+):([^:&\s#]+)(?::([^:&\s#]+))?(?::([^&\s#]+))?/);
+      if (!match) return null;
+      const vaultId = validateVaultId(decodeURIComponent(match[1]));
+      const secretKey = validateSecretKey(decodeURIComponent(match[2]));
+      const provider = ((match[3] as SyncProviderType) || 'custom');
+      const rawEndpoint = match[4] ? decodeURIComponent(match[4]) : this.getDefaultEndpoint();
+      const customEndpoint =
+        provider === 'custom' && rawEndpoint ? validateSyncEndpoint(rawEndpoint) : undefined;
+      return { vaultId, secretKey, provider, customEndpoint };
+    }
+
+    if (trimmed.includes(':')) {
+      const parts = trimmed.split(':');
+      if (parts.length >= 2 && parts[0] && parts[1]) {
+        const vaultId = validateVaultId(parts[0]);
+        const secretKey = validateSecretKey(parts[1]);
+        const rawEndpoint = this.getDefaultEndpoint();
+        const customEndpoint = rawEndpoint ? validateSyncEndpoint(rawEndpoint) : undefined;
+        return { vaultId, secretKey, provider: 'custom', customEndpoint };
+      }
+    }
+
+    return null;
   }
 
   disconnectVault(): void {
@@ -316,74 +405,52 @@ export class SyncManager {
     this.setStatus('disconnected', null);
   }
 
-  checkUrlHashForPairing(options?: {
-    confirmed?: boolean;
-    confirmPairing?: (details: {
-      vaultId: string;
-      provider: SyncProviderType;
-      customEndpoint: string;
-    }) => boolean;
-  }): boolean {
+  checkUrlHashForPairing(): boolean {
     if (typeof window === 'undefined' || !window.location) return false;
     try {
       const hash = window.location.hash;
       if (!hash || !hash.includes('sync=v1:')) return false;
 
-      const match = hash.match(/sync=v1:([^:]+):([^:]+)(?::([^:]+))?(?::(.+))?/);
+      const match = hash.match(/sync=v1:([^:&\s#]+):([^:&\s#]+)(?::([^:&\s#]+))?(?::([^&\s#]+))?/);
 
       // Security: immediately scrub hash from URL address bar so key is not leaked
-      window.history?.replaceState?.(null, '', window.location.pathname + window.location.search);
+      try {
+        window.history?.replaceState?.(null, '', window.location.pathname + window.location.search);
+      } catch {
+        try {
+          window.location.hash = '';
+        } catch {
+          // ignore
+        }
+      }
 
       if (!match) return false;
 
-      const vaultId = decodeURIComponent(match[1]);
-      const secretKey = decodeURIComponent(match[2]);
+      const rawVaultId = decodeURIComponent(match[1]);
+      const rawSecretKey = decodeURIComponent(match[2]);
       const provider = (match[3] as SyncProviderType) || 'custom';
-      const customEndpoint = match[4] ? decodeURIComponent(match[4]) : DEFAULT_CLOUDFLARE_WORKER_URL;
+      const rawEndpoint = match[4] ? decodeURIComponent(match[4]) : this.getDefaultEndpoint();
 
-      if (provider === 'custom' && customEndpoint) {
-        let parsedUrl: URL;
-        try {
-          parsedUrl = new URL(customEndpoint);
-        } catch {
-          console.warn('[Sync] Rejected pairing link with invalid endpoint URL.');
-          return false;
-        }
-        const isLocalHttp =
-          parsedUrl.protocol === 'http:' &&
-          (parsedUrl.hostname === 'localhost' || parsedUrl.hostname === '127.0.0.1');
-        if (parsedUrl.protocol !== 'https:' && !isLocalHttp) {
-          console.warn('[Sync] Rejected pairing link with unsafe endpoint protocol:', parsedUrl.protocol);
-          return false;
-        }
-      }
+      const vaultId = validateVaultId(rawVaultId);
+      const secretKey = validateSecretKey(rawSecretKey);
+      const customEndpoint =
+        provider === 'custom' && rawEndpoint ? validateSyncEndpoint(rawEndpoint) : undefined;
+      const endpointOrigin = customEndpoint ? new URL(customEndpoint).origin : 'Default Sync Worker';
 
-      let confirmed = false;
-      if (options?.confirmed === true) {
-        confirmed = true;
-      } else if (typeof options?.confirmPairing === 'function') {
-        confirmed = Boolean(options.confirmPairing({ vaultId, provider, customEndpoint }));
-      } else if (typeof window.confirm === 'function') {
-        const endpointLabel =
-          provider === 'custom'
-            ? customEndpoint || 'Default Worker'
-            : provider;
-        const replaceNote = this.isConfigured()
-          ? '\n\nWarning: This will replace your currently connected sync vault.'
-          : '';
-        confirmed = window.confirm(
-          `Pair this device with Expense Tracker E2EE Cloud Sync?\n\nVault ID: ${vaultId}\nEndpoint: ${endpointLabel}${replaceNote}\n\nOnly confirm if you opened your own pairing link.`
-        );
-      }
-
-      if (!confirmed) return false;
-
-      this.joinVault(vaultId, secretKey, provider, customEndpoint);
-      this.syncNow().catch((err) => {
-        console.warn('[Sync] Initial sync on pairing error:', err);
-      });
+      this.pendingPairing = {
+        vaultId,
+        secretKey,
+        provider,
+        customEndpoint,
+        endpointOrigin
+      };
+      this.notifyPendingPairingListeners();
       return true;
-    } catch (_) {}
+    } catch (err: any) {
+      console.warn('[Sync] Rejected invalid pairing link:', err?.message || err);
+      this.pendingPairing = null;
+      this.notifyPendingPairingListeners();
+    }
     return false;
   }
 

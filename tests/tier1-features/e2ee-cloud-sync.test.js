@@ -2,6 +2,7 @@ import { describe, it } from 'node:test';
 import assert from 'node:assert/strict';
 import { getDbModule, getSyncModules, mockFetch, restoreFetch, resetDatabase } from '../helpers/setup.js';
 import worker from '../../server/cloudflare-sync-worker.js';
+import { validateHereNowUrl } from '../../scripts/deploy_herenow.js';
 
 describe('Tier 1: End-to-End Encrypted (E2EE) Cloud Sync & QR Pairing (Issue #19)', () => {
   it('should generate valid 256-bit AES-GCM keys and roundtrip Base64URL encoding', async () => {
@@ -364,6 +365,9 @@ describe('Tier 1: End-to-End Encrypted (E2EE) Cloud Sync & QR Pairing (Issue #19
       await manager.createNewVault();
       manager.updateEndpoint('https://custom-sync-proxy.mycompany.com');
       assert.equal(manager.getConfig()?.customEndpoint, 'https://custom-sync-proxy.mycompany.com');
+      assert.throws(() => manager.updateEndpoint('javascript:alert(1)'), /https:\/\//);
+      assert.throws(() => manager.updateEndpoint('http://evil.example.com'), /https:\/\//);
+      assert.throws(() => manager.updateEndpoint('https://user:pass@example.com'), /credentials/);
     } finally {
       manager.disconnectVault();
       restoreFetch();
@@ -625,17 +629,16 @@ describe('Tier 1: End-to-End Encrypted (E2EE) Cloud Sync & QR Pairing (Issue #19
     }
   });
 
-  it('should require explicit confirmation and validate endpoint before joining #sync=v1: URL hash links', async () => {
-    const { SyncManager, generateSecretKey } = await getSyncModules();
+  it('should stage pending pairing request without auto-joining and validate parameters (P0)', async () => {
+    const { SyncManager, generateSecretKey, CustomWorkerLocker, probeEndpoint } = await getSyncModules();
     const manager = new SyncManager();
     const secretKey = await generateSecretKey();
+    const existingKey = await generateSecretKey();
 
     const hadLocation = Object.prototype.hasOwnProperty.call(globalThis.window, 'location');
     const prevLocation = globalThis.window.location;
     const hadHistory = Object.prototype.hasOwnProperty.call(globalThis.window, 'history');
     const prevHistory = globalThis.window.history;
-    const hadConfirm = Object.prototype.hasOwnProperty.call(globalThis.window, 'confirm');
-    const prevConfirm = globalThis.window.confirm;
 
     let replacedUrls = [];
     const setMockHash = (hash) => {
@@ -643,7 +646,9 @@ describe('Tier 1: End-to-End Encrypted (E2EE) Cloud Sync & QR Pairing (Issue #19
       globalThis.window.location = {
         hash,
         pathname: '/',
-        search: ''
+        search: '',
+        protocol: 'http:',
+        hostname: '127.0.0.1'
       };
       globalThis.window.history = {
         replaceState: (_state, _title, url) => {
@@ -653,14 +658,9 @@ describe('Tier 1: End-to-End Encrypted (E2EE) Cloud Sync & QR Pairing (Issue #19
       };
     };
 
-    const waitForSettledSync = async () => {
-      for (let i = 0; i < 20 && manager.isSyncing; i++) {
-        await new Promise((r) => setTimeout(r, 10));
-      }
-      await new Promise((r) => setTimeout(r, 10));
-    };
-
-    mockFetch(async (_url, init) => {
+    const fetchCalls = [];
+    mockFetch(async (url, init) => {
+      fetchCalls.push({ url, method: init?.method });
       if (init?.method === 'GET') {
         return {
           ok: false,
@@ -680,74 +680,73 @@ describe('Tier 1: End-to-End Encrypted (E2EE) Cloud Sync & QR Pairing (Issue #19
     });
 
     try {
-      // 1. Without confirm callback or window.confirm, fail closed and scrub hash
-      delete globalThis.window.confirm;
-      setMockHash(`#sync=v1:vault_pair_1:${encodeURIComponent(secretKey)}:custom:${encodeURIComponent('https://worker.example.com')}`);
-      assert.equal(manager.checkUrlHashForPairing(), false);
-      assert.equal(manager.isConfigured(), false);
+      // Seed an existing connected vault
+      manager.joinVault('existing-vault-id', existingKey, 'custom', 'https://trusted.example.com');
+      fetchCalls.length = 0;
+
+      // 1. Valid pairing link scrubs hash, stages pendingPairing, does NOT overwrite existing config or fetch
+      setMockHash(
+        `#sync=v1:marker-vault-id:${encodeURIComponent(secretKey)}:custom:${encodeURIComponent('http://127.0.0.1:4321')}`
+      );
+      const didStage = manager.checkUrlHashForPairing();
+      assert.equal(didStage, true);
       assert.equal(globalThis.window.location.hash, '');
       assert.deepEqual(replacedUrls, ['/']);
+      assert.equal(manager.getConfig()?.vaultId, 'existing-vault-id', 'Existing vault must remain untouched');
+      assert.equal(fetchCalls.length, 0, 'No network request may fire before confirmation');
 
-      // 2. User declines via confirmPairing
-      setMockHash(`#sync=v1:vault_pair_1:${encodeURIComponent(secretKey)}:custom:${encodeURIComponent('https://worker.example.com')}`);
-      const declined = manager.checkUrlHashForPairing({ confirmPairing: () => false });
-      assert.equal(declined, false);
-      assert.equal(manager.isConfigured(), false);
-      assert.equal(globalThis.window.location.hash, '');
+      const pending = manager.getPendingPairing();
+      assert.equal(pending?.vaultId, 'marker-vault-id');
+      assert.equal(pending?.customEndpoint, 'http://127.0.0.1:4321');
+      assert.equal(pending?.endpointOrigin, 'http://127.0.0.1:4321');
 
-      // 3. Reject unsafe endpoint scheme and still scrub hash
-      setMockHash(`#sync=v1:vault_pair_1:${encodeURIComponent(secretKey)}:custom:${encodeURIComponent('javascript:alert(1)')}`);
-      const rejectedScheme = manager.checkUrlHashForPairing({ confirmed: true });
-      assert.equal(rejectedScheme, false);
-      assert.equal(manager.isConfigured(), false);
-      assert.equal(globalThis.window.location.hash, '');
+      // 2. Cancelling leaves existing vault untouched
+      manager.clearPendingPairing();
+      assert.equal(manager.getPendingPairing(), null);
+      assert.equal(manager.getConfig()?.vaultId, 'existing-vault-id');
 
-      // 4. Confirm via confirmPairing callback joins vault
-      let receivedDetails = null;
-      setMockHash(`#sync=v1:vault_pair_1:${encodeURIComponent(secretKey)}:custom:${encodeURIComponent('https://worker.example.com')}`);
-      const accepted = manager.checkUrlHashForPairing({
-        confirmPairing: (details) => {
-          receivedDetails = details;
-          return true;
-        }
-      });
-      assert.equal(accepted, true);
-      assert.equal(manager.isConfigured(), true);
-      assert.equal(manager.getConfig()?.vaultId, 'vault_pair_1');
-      assert.equal(receivedDetails?.customEndpoint, 'https://worker.example.com');
-      await waitForSettledSync();
-      manager.disconnectVault();
+      // 3. Invalid endpoints, malformed URLs, credentials, bad vaultId, bad key are rejected & hash scrubbed
+      const badCases = [
+        `#sync=v1:marker-vault-id:${encodeURIComponent(secretKey)}:custom:${encodeURIComponent('javascript:alert(1)')}`,
+        `#sync=v1:marker-vault-id:${encodeURIComponent(secretKey)}:custom:${encodeURIComponent('http://attacker.example.com')}`,
+        `#sync=v1:marker-vault-id:${encodeURIComponent(secretKey)}:custom:${encodeURIComponent('https://user:pass@example.com')}`,
+        `#sync=v1:marker-vault-id:${encodeURIComponent(secretKey)}:custom:${encodeURIComponent('not-a-valid-url')}`,
+        `#sync=v1:bad!id:${encodeURIComponent(secretKey)}:custom:${encodeURIComponent('https://worker.example.com')}`,
+        `#sync=v1:marker-vault-id:shortkey:custom:${encodeURIComponent('https://worker.example.com')}`
+      ];
+      for (const badHash of badCases) {
+        setMockHash(badHash);
+        assert.equal(manager.checkUrlHashForPairing(), false, `Must reject ${badHash}`);
+        assert.equal(globalThis.window.location.hash, '', 'Hash must always be scrubbed');
+        assert.equal(manager.getPendingPairing(), null);
+        assert.equal(manager.getConfig()?.vaultId, 'existing-vault-id');
+      }
 
-      // 5. Confirm via window.confirm joins vault
-      let confirmPrompt = '';
-      globalThis.window.confirm = (msg) => {
-        confirmPrompt = msg;
-        return true;
-      };
-      setMockHash(`#sync=v1:vault_pair_2:${encodeURIComponent(secretKey)}:custom:${encodeURIComponent('https://worker.example.com')}`);
-      const acceptedViaConfirm = manager.checkUrlHashForPairing();
-      assert.equal(acceptedViaConfirm, true);
-      assert.ok(confirmPrompt.includes('vault_pair_2'));
-      assert.ok(confirmPrompt.includes('https://worker.example.com'));
-      assert.equal(manager.getConfig()?.vaultId, 'vault_pair_2');
-      await waitForSettledSync();
-      manager.disconnectVault();
+      // 4. Confirming pending pairing switches vault and runs syncNow()
+      setMockHash(
+        `#sync=v1:vault_pair_confirm:${encodeURIComponent(secretKey)}:custom:${encodeURIComponent('https://worker.example.com')}`
+      );
+      assert.equal(manager.checkUrlHashForPairing(), true);
+      await manager.confirmPendingPairing();
+      assert.equal(manager.getPendingPairing(), null);
+      assert.equal(manager.getConfig()?.vaultId, 'vault_pair_confirm');
+      assert.ok(fetchCalls.length >= 1, 'Sync must run after explicit confirmation');
 
-      // 6. Confirm via { confirmed: true } joins vault
-      setMockHash(`#sync=v1:vault_pair_3:${encodeURIComponent(secretKey)}:custom:${encodeURIComponent('https://worker.example.com')}`);
-      assert.equal(manager.checkUrlHashForPairing({ confirmed: true }), true);
-      assert.equal(manager.getConfig()?.vaultId, 'vault_pair_3');
-      await waitForSettledSync();
+      // 5. Direct adapter, joinVault, and probeEndpoint enforce endpoint validation
+      const badLocker = new CustomWorkerLocker('http://insecure.example.com', undefined, secretKey);
+      await assert.rejects(() => badLocker.get('vault_pair_confirm'), /https:\/\//);
+      await assert.rejects(() => badLocker.put('vault_pair_confirm', { v: 1, iv: 'a', ciphertext: 'b', updatedAt: '', deviceId: 'd' }), /https:\/\//);
+      assert.throws(() => manager.joinVault('valid_vault_id', secretKey, 'custom', 'http://insecure.example.com'), /https:\/\//);
+      const badProbe = await probeEndpoint('http://insecure.example.com');
+      assert.equal(badProbe.ok, false);
+      assert.match(badProbe.message, /https:\/\//);
     } finally {
-      await waitForSettledSync();
       manager.disconnectVault();
       restoreFetch();
       if (hadLocation) globalThis.window.location = prevLocation;
       else delete globalThis.window.location;
       if (hadHistory) globalThis.window.history = prevHistory;
       else delete globalThis.window.history;
-      if (hadConfirm) globalThis.window.confirm = prevConfirm;
-      else delete globalThis.window.confirm;
     }
   });
 
@@ -1062,7 +1061,15 @@ describe('Tier 1: End-to-End Encrypted (E2EE) Cloud Sync & QR Pairing (Issue #19
     }
   });
 
-  it('should support ETag, If-None-Match 304, CORS headers, legacy fallback & raw PUT in reference Worker (#4A)', async () => {
+  it('should enforce auth, vault ID length, CORS allowlist, body cap, revision checks & generic 500s in shared Worker (P1)', async () => {
+    const { generateSecretKey, deriveVaultAuthToken } = await getSyncModules();
+    const key1 = await generateSecretKey();
+    const key2 = await generateSecretKey();
+    const token1 = await deriveVaultAuthToken(key1);
+    const token2 = await deriveVaultAuthToken(key2);
+    const vaultId = 'a1b2c3d4e5f6a7b8c9d0e1f2a3b4c5d6'; // 32 chars
+    const allowedOrigin = 'https://waxen-acorn-7854.here.now';
+
     const store = new Map();
     const kv = {
       async get(key) {
@@ -1075,33 +1082,118 @@ describe('Tier 1: End-to-End Encrypted (E2EE) Cloud Sync & QR Pairing (Issue #19
         store.set(key, { value, metadata: opts?.metadata || null });
       }
     };
-    const env = { EXPENSE_VAULTS: kv };
+    const env = { EXPENSE_VAULTS: kv, MAX_BODY_BYTES: 1024 };
 
-    // OPTIONS preflight exposes ETag and allows If-None-Match
-    const preflight = await worker.fetch(new Request('https://worker.example.com/api/vault/v123', { method: 'OPTIONS', headers: { Origin: 'https://app.example.com' } }), env);
-    assert.ok(preflight.headers.get('Access-Control-Allow-Headers')?.includes('If-None-Match'));
-    assert.ok(preflight.headers.get('Access-Control-Expose-Headers')?.includes('ETag'));
+    // OPTIONS preflight allows listed origin with Vary: Origin and blocks unlisted origin
+    const preflightAllowed = await worker.fetch(
+      new Request(`https://worker.example.com/api/vault/${vaultId}`, {
+        method: 'OPTIONS',
+        headers: { Origin: allowedOrigin }
+      }),
+      env
+    );
+    assert.equal(preflightAllowed.headers.get('Access-Control-Allow-Origin'), allowedOrigin);
+    assert.equal(preflightAllowed.headers.get('Vary'), 'Origin');
+    assert.ok(preflightAllowed.headers.get('Access-Control-Allow-Headers')?.includes('If-None-Match'));
+    assert.ok(preflightAllowed.headers.get('Access-Control-Expose-Headers')?.includes('ETag'));
 
-    // Raw PUT stores exact raw body string and returns ETag
-    const rawPutBody = '{"v":1,"iv":"abc","ciphertext":"xyz","extraSpacing":   true}';
-    const putRes = await worker.fetch(
-      new Request('https://worker.example.com/api/vault/v123', {
+    const preflightDenied = await worker.fetch(
+      new Request(`https://worker.example.com/api/vault/${vaultId}`, {
+        method: 'OPTIONS',
+        headers: { Origin: 'https://example.invalid' }
+      }),
+      env
+    );
+    assert.equal(preflightDenied.headers.get('Access-Control-Allow-Origin'), null);
+
+    // Reject short vaultId
+    const shortRes = await worker.fetch(
+      new Request('https://worker.example.com/api/vault/marker-vault', {
         method: 'PUT',
-        headers: { 'Content-Type': 'application/json', Origin: 'https://app.example.com' },
-        body: rawPutBody
+        headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${token1}` },
+        body: JSON.stringify({ v: 1, iv: 'abc', ciphertext: 'xyz' })
+      }),
+      env
+    );
+    assert.equal(shortRes.status, 400);
+
+    // Reject unauthenticated PUT and GET (fail-closed REQUIRE_AUTH default)
+    const unauthPut = await worker.fetch(
+      new Request(`https://worker.example.com/api/vault/${vaultId}`, {
+        method: 'PUT',
+        headers: { 'Content-Type': 'application/json', Origin: 'https://example.invalid' },
+        body: JSON.stringify({ v: 1, iv: 'abc', ciphertext: 'xyz' })
+      }),
+      env
+    );
+    assert.equal(unauthPut.status, 401);
+    assert.equal(unauthPut.headers.get('Access-Control-Allow-Origin'), null);
+
+    // Reject oversized payload (> MAX_BODY_BYTES)
+    const bigPut = await worker.fetch(
+      new Request(`https://worker.example.com/api/vault/${vaultId}`, {
+        method: 'PUT',
+        headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${token1}` },
+        body: JSON.stringify({ v: 1, iv: 'abc', ciphertext: 'x'.repeat(2048) })
+      }),
+      env
+    );
+    assert.equal(bigPut.status, 413);
+
+    // Reject invalid envelope version/types
+    const badEnvPut = await worker.fetch(
+      new Request(`https://worker.example.com/api/vault/${vaultId}`, {
+        method: 'PUT',
+        headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${token1}` },
+        body: JSON.stringify({ v: 2, iv: 'abc', ciphertext: 'xyz' })
+      }),
+      env
+    );
+    assert.equal(badEnvPut.status, 400);
+
+    // Valid authenticated PUT succeeds, binds authHash, returns ETag and version=1
+    const putRes = await worker.fetch(
+      new Request(`https://worker.example.com/api/vault/${vaultId}`, {
+        method: 'PUT',
+        headers: {
+          'Content-Type': 'application/json',
+          Origin: allowedOrigin,
+          Authorization: `Bearer ${token1}`
+        },
+        body: JSON.stringify({ v: 1, iv: 'abc', ciphertext: 'xyz', updatedAt: '2026-12-28T00:00:00Z', deviceId: 'dev1' })
       }),
       env
     );
     assert.equal(putRes.status, 200);
     const etag = putRes.headers.get('ETag');
     assert.ok(etag && etag.startsWith('"'));
-    assert.equal(store.get('vault:v123').value, rawPutBody, 'Worker must store raw PUT body without re-serializing');
+    assert.equal(putRes.headers.get('X-Vault-Version'), '1');
 
-    // GET with matching If-None-Match returns 304 empty body
-    const notMod = await worker.fetch(
-      new Request('https://worker.example.com/api/vault/v123', {
+    // Wrong bearer token returns 403 on GET and PUT even if If-None-Match matches
+    const wrongGet = await worker.fetch(
+      new Request(`https://worker.example.com/api/vault/${vaultId}`, {
         method: 'GET',
-        headers: { 'If-None-Match': etag, Origin: 'https://app.example.com' }
+        headers: { Authorization: `Bearer ${token2}`, 'If-None-Match': etag }
+      }),
+      env
+    );
+    assert.equal(wrongGet.status, 403);
+
+    const wrongPut = await worker.fetch(
+      new Request(`https://worker.example.com/api/vault/${vaultId}`, {
+        method: 'PUT',
+        headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${token2}` },
+        body: JSON.stringify({ v: 1, iv: 'bad', ciphertext: 'bad', expectedRevision: 1 })
+      }),
+      env
+    );
+    assert.equal(wrongPut.status, 403);
+
+    // Valid GET with matching If-None-Match returns 304 empty body
+    const notMod = await worker.fetch(
+      new Request(`https://worker.example.com/api/vault/${vaultId}`, {
+        method: 'GET',
+        headers: { Authorization: `Bearer ${token1}`, 'If-None-Match': etag, Origin: allowedOrigin }
       }),
       env
     );
@@ -1109,16 +1201,49 @@ describe('Tier 1: End-to-End Encrypted (E2EE) Cloud Sync & QR Pairing (Issue #19
     assert.equal(notMod.headers.get('ETag'), etag);
     assert.equal(await notMod.text(), '');
 
-    // Legacy KV entry without metadata still computes fallback ETag
-    store.set('vault:legacy', { value: '{"v":1,"iv":"old","ciphertext":"data"}', metadata: null });
-    const legacyGet = await worker.fetch(new Request('https://worker.example.com/api/vault/legacy', { method: 'GET' }), env);
-    assert.equal(legacyGet.status, 200);
-    const legacyEtag = legacyGet.headers.get('ETag');
-    assert.ok(legacyEtag && legacyEtag.startsWith('"'));
-    const legacy304 = await worker.fetch(
-      new Request('https://worker.example.com/api/vault/legacy', { method: 'GET', headers: { 'If-None-Match': legacyEtag } }),
+    // Optimistic concurrency conflict returns 409
+    const conflictPut = await worker.fetch(
+      new Request(`https://worker.example.com/api/vault/${vaultId}`, {
+        method: 'PUT',
+        headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${token1}` },
+        body: JSON.stringify({ v: 1, iv: 'abc', ciphertext: 'new', expectedRevision: 99 })
+      }),
       env
     );
-    assert.equal(legacy304.status, 304);
+    assert.equal(conflictPut.status, 409);
+
+    // Internal KV error returns generic 500 without leaking raw message
+    const brokenEnv = {
+      EXPENSE_VAULTS: {
+        async get() { throw new Error('SECRET_INTERNAL_STACK_INFO'); },
+        async getWithMetadata() { throw new Error('SECRET_INTERNAL_STACK_INFO'); }
+      }
+    };
+    const errRes = await worker.fetch(
+      new Request(`https://worker.example.com/api/vault/${vaultId}`, {
+        method: 'GET',
+        headers: { Authorization: `Bearer ${token1}` }
+      }),
+      brokenEnv
+    );
+    assert.equal(errRes.status, 500);
+    const errJson = await errRes.json();
+    assert.equal(errJson.error, 'Internal server error');
+  });
+
+  it('should enforce TLS and validate upload/finalize URLs in deploy_herenow.js (P2)', () => {
+    assert.notEqual(process.env.NODE_TLS_REJECT_UNAUTHORIZED, '0');
+    assert.equal(validateHereNowUrl('https://storage.example.com/upload'), 'https://storage.example.com/upload');
+    assert.equal(
+      validateHereNowUrl('https://here.now/api/v1/finalize', { requiredOrigin: 'https://here.now' }),
+      'https://here.now/api/v1/finalize'
+    );
+    assert.throws(() => validateHereNowUrl('http://here.now/api/v1/finalize'), /non-HTTPS/);
+    assert.throws(() => validateHereNowUrl('javascript:alert(1)'), /non-HTTPS/);
+    assert.throws(() => validateHereNowUrl('https://user:pass@here.now/api/v1/finalize'), /credentials/);
+    assert.throws(
+      () => validateHereNowUrl('https://evil.example/api/v1/finalize', { requiredOrigin: 'https://here.now' }),
+      /unexpected origin/
+    );
   });
 });

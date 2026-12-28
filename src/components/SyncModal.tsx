@@ -18,7 +18,7 @@ import { syncManager } from '../services/sync/sync-manager';
 import { generateQrSvg } from '../services/sync/qr';
 import { QrCameraScanner } from '../services/sync/scanner';
 import { DEFAULT_CLOUDFLARE_WORKER_URL } from '../services/sync/backend';
-import type { SyncStatus, SyncConfig } from '../services/sync/types';
+import type { SyncStatus, SyncConfig, PendingPairingRequest } from '../services/sync/types';
 import { ModalDialog } from './ui/ModalDialog';
 import { TabGroup } from './ui/TabGroup';
 import { StatusBanner } from './ui/StatusBanner';
@@ -35,6 +35,11 @@ export const SyncModal: React.FC<SyncModalProps> = ({ isOpen, onClose }) => {
   const [activeTab, setActiveTab] = useState<'status' | 'create' | 'join'>('status');
   const [status, setStatus] = useState<SyncStatus>(syncManager.getStatus());
   const [config, setConfig] = useState<SyncConfig | null>(syncManager.getConfig());
+  const [pendingPairing, setPendingPairing] = useState<PendingPairingRequest | null>(
+    syncManager.getPendingPairing()
+  );
+  const [isConfirmingPairing, setIsConfirmingPairing] = useState(false);
+  const [pendingPairingError, setPendingPairingError] = useState<string | null>(null);
   
   // Create state
   const [qrSvg, setQrSvg] = useState<string>('');
@@ -76,7 +81,16 @@ export const SyncModal: React.FC<SyncModalProps> = ({ isOpen, onClose }) => {
         setEndpointInput(latestConfig.customEndpoint);
       }
     });
-    return unsub;
+    const unsubPending = syncManager.onPendingPairingChange((pending) => {
+      setPendingPairing(pending);
+      if (pending) {
+        setPendingPairingError(null);
+      }
+    });
+    return () => {
+      unsub();
+      unsubPending();
+    };
   }, []);
 
   // Set default tab on open
@@ -155,11 +169,18 @@ export const SyncModal: React.FC<SyncModalProps> = ({ isOpen, onClose }) => {
   };
 
   const handleSaveEndpoint = () => {
-    syncManager.updateEndpoint(endpointInput);
-    setEndpointTestResult({
-      ok: true,
-      message: 'Sync endpoint successfully saved.'
-    });
+    try {
+      syncManager.updateEndpoint(endpointInput);
+      setEndpointTestResult({
+        ok: true,
+        message: 'Sync endpoint successfully saved.'
+      });
+    } catch (err: any) {
+      setEndpointTestResult({
+        ok: false,
+        message: err?.message || 'Invalid sync endpoint URL.'
+      });
+    }
   };
 
   const handleResetEndpoint = () => {
@@ -174,6 +195,30 @@ export const SyncModal: React.FC<SyncModalProps> = ({ isOpen, onClose }) => {
     });
   };
 
+  const handleConfirmPendingPairing = async () => {
+    setIsConfirmingPairing(true);
+    setPendingPairingError(null);
+    try {
+      await syncManager.confirmPendingPairing();
+      const latest = syncManager.getConfig();
+      setConfig(latest);
+      if (latest?.customEndpoint) {
+        setEndpointInput(latest.customEndpoint);
+      }
+      setActiveTab('status');
+    } catch (err: any) {
+      setPendingPairingError(err?.message || 'Could not pair with vault. Check endpoint and network.');
+    } finally {
+      setIsConfirmingPairing(false);
+    }
+  };
+
+  const handleCancelPendingPairing = () => {
+    syncManager.clearPendingPairing();
+    setPendingPairingError(null);
+    onClose();
+  };
+
   const handleManualJoin = async () => {
     setJoinError(null);
     const input = joinInput.trim();
@@ -184,26 +229,12 @@ export const SyncModal: React.FC<SyncModalProps> = ({ isOpen, onClose }) => {
 
     setIsJoining(true);
     try {
-      let vaultId = '';
-      let secretKey = '';
-
-      if (input.includes('sync=v1:')) {
-        const match = input.match(/sync=v1:([^:]+):([^:]+)/);
-        if (match) {
-          vaultId = decodeURIComponent(match[1]);
-          secretKey = decodeURIComponent(match[2]);
-        }
-      } else if (input.includes(':')) {
-        const parts = input.split(':');
-        vaultId = parts[0].trim();
-        secretKey = parts[1].trim();
-      }
-
-      if (!vaultId || !secretKey) {
+      const parsed = syncManager.parsePairingInput(input);
+      if (!parsed) {
         throw new Error('Invalid format. Expected pairing link or "vaultId:secretKey"');
       }
 
-      syncManager.joinVault(vaultId, secretKey);
+      syncManager.joinVault(parsed.vaultId, parsed.secretKey, parsed.provider, parsed.customEndpoint);
       await syncManager.syncNow();
       setJoinInput('');
       stopCamera();
@@ -230,20 +261,13 @@ export const SyncModal: React.FC<SyncModalProps> = ({ isOpen, onClose }) => {
         setJoinInput(scannedText);
         // Process directly
         try {
-          let vaultId = '';
-          let secretKey = '';
-          if (scannedText.includes('sync=v1:')) {
-            const match = scannedText.match(/sync=v1:([^:]+):([^:]+)/);
-            if (match) {
-              vaultId = decodeURIComponent(match[1]);
-              secretKey = decodeURIComponent(match[2]);
-            }
+          const parsed = syncManager.parsePairingInput(scannedText);
+          if (!parsed) {
+            throw new Error('Invalid QR pairing link format.');
           }
-          if (vaultId && secretKey) {
-            syncManager.joinVault(vaultId, secretKey);
-            await syncManager.syncNow();
-            setActiveTab('status');
-          }
+          syncManager.joinVault(parsed.vaultId, parsed.secretKey, parsed.provider, parsed.customEndpoint);
+          await syncManager.syncNow();
+          setActiveTab('status');
         } catch (e: any) {
           setJoinError(e.message || 'Error processing scanned QR code');
         }
@@ -321,6 +345,88 @@ export const SyncModal: React.FC<SyncModalProps> = ({ isOpen, onClose }) => {
       setJoinError(null);
     }
   };
+
+  if (pendingPairing) {
+    return (
+      <ModalDialog
+        isOpen={isOpen}
+        onClose={handleCancelPendingPairing}
+        title="Confirm Cloud Sync Pairing"
+        subtitle="Verify the target vault and server before connecting"
+        maxWidthClass="max-w-lg"
+        closeLabel="Cancel pairing request"
+        icon={
+          <div className="w-9 h-9 rounded-xl bg-[var(--status-info-bg)] border border-[var(--status-info-border)] flex items-center justify-center text-[var(--status-info-text)]">
+            <ShieldCheck className="w-5 h-5" aria-hidden="true" />
+          </div>
+        }
+        bodyClassName="p-4 sm:p-6 space-y-4"
+      >
+        <p className="text-xs text-[var(--text-secondary)]">
+          This link requested to pair Expense Tracker with an external sync vault. Verify the Vault ID and sync server origin below before continuing.
+        </p>
+
+        {isConfigured && config && (
+          <StatusBanner
+            variant="warning"
+            announcementText={`Warning: Confirming will replace your currently paired vault ${config.vaultId}.`}
+            message={
+              <p className="text-xs">
+                <strong>Warning:</strong> Confirming will replace your currently paired vault (
+                <code className="font-mono break-all">{config.vaultId}</code>) and upload your local expenses to the server below.
+              </p>
+            }
+          />
+        )}
+
+        <FormField label="Target Vault ID">
+          <input
+            type="text"
+            value={pendingPairing.vaultId}
+            readOnly
+            className="apple-input text-xs font-mono"
+          />
+        </FormField>
+
+        <FormField label="Sync Server Origin">
+          <input
+            type="text"
+            value={pendingPairing.customEndpoint || pendingPairing.endpointOrigin}
+            readOnly
+            className="apple-input text-xs font-mono"
+          />
+        </FormField>
+
+        {pendingPairingError && (
+          <StatusBanner variant="error" message={pendingPairingError} />
+        )}
+
+        <div className="flex items-center justify-end gap-2 pt-2">
+          <button
+            type="button"
+            onClick={handleCancelPendingPairing}
+            disabled={isConfirmingPairing}
+            className="apple-btn apple-btn-secondary text-xs font-medium"
+          >
+            Cancel
+          </button>
+          <button
+            type="button"
+            onClick={handleConfirmPendingPairing}
+            disabled={isConfirmingPairing}
+            className="apple-btn apple-btn-primary text-xs font-medium"
+          >
+            {isConfirmingPairing ? (
+              <RefreshCw className="w-3.5 h-3.5 animate-spin" aria-hidden="true" />
+            ) : (
+              <CheckCircle2 className="w-3.5 h-3.5" aria-hidden="true" />
+            )}
+            Confirm &amp; Pair
+          </button>
+        </div>
+      </ModalDialog>
+    );
+  }
 
   return (
     <ModalDialog

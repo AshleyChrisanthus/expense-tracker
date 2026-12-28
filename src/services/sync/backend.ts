@@ -1,5 +1,66 @@
 import type { EncryptedVaultEnvelope, SyncConfig } from './types';
-import { deriveVaultAuthToken } from './crypto';
+import { base64UrlToBytes, deriveVaultAuthToken } from './crypto';
+
+const VAULT_ID_REGEX = /^[A-Za-z0-9_-]{8,64}$/;
+const SECRET_KEY_REGEX = /^[A-Za-z0-9_-]{42,44}$/;
+
+export function validateVaultId(rawVaultId: string): string {
+  const clean = (rawVaultId || '').trim();
+  if (!VAULT_ID_REGEX.test(clean)) {
+    throw new Error('Invalid Vault ID format. Expected 8-64 alphanumeric, underscore, or hyphen characters.');
+  }
+  return clean;
+}
+
+export function validateSecretKey(rawKey: string): string {
+  const clean = (rawKey || '').trim();
+  if (!SECRET_KEY_REGEX.test(clean)) {
+    throw new Error('Invalid Secret Key format. Expected a valid 32-byte Base64URL key.');
+  }
+  let rawBytes: Uint8Array;
+  try {
+    rawBytes = base64UrlToBytes(clean);
+  } catch {
+    throw new Error('Invalid Secret Key encoding. Expected a valid 32-byte Base64URL key.');
+  }
+  if (rawBytes.byteLength !== 32) {
+    throw new Error('Invalid Secret Key length. Expected a 32-byte (256-bit) Base64URL key.');
+  }
+  return clean;
+}
+
+export function validateSyncEndpoint(rawEndpoint: string): string {
+  const clean = (rawEndpoint || '').trim().replace(/\/+$/, '');
+  if (!clean) {
+    throw new Error('Sync server endpoint is required.');
+  }
+  let parsed: URL;
+  try {
+    parsed = new URL(clean);
+  } catch {
+    throw new Error('Sync server endpoint must be a valid URL.');
+  }
+  if (parsed.username || parsed.password) {
+    throw new Error('Sync server endpoint must not include embedded credentials.');
+  }
+  const isLocalTarget = parsed.hostname === 'localhost' || parsed.hostname === '127.0.0.1';
+  const isLocalRuntime =
+    typeof window === 'undefined' ||
+    !window.location ||
+    window.location.protocol === 'file:' ||
+    window.location.hostname === 'localhost' ||
+    window.location.hostname === '127.0.0.1';
+
+  if (parsed.protocol === 'https:') {
+    // Allowed everywhere
+  } else if (parsed.protocol === 'http:' && isLocalTarget && isLocalRuntime) {
+    // Allowed only for local development loopback
+  } else {
+    throw new Error('Sync server endpoint must use https:// (or http://localhost during local development).');
+  }
+
+  return `${parsed.origin}${parsed.pathname}`.replace(/\/+$/, '');
+}
 
 function parseRevisionNumber(value: unknown): number | null {
   if (typeof value === 'number') {
@@ -147,6 +208,13 @@ export class CustomWorkerLocker implements CloudLockerAdapter {
     this.secretKey = secretKey;
   }
 
+  private assertEndpoint(): string {
+    if (!this.endpoint) {
+      throw new Error('Cloud sync endpoint is not configured. Open Cloud Sync settings and enter your Cloudflare Worker URL.');
+    }
+    return validateSyncEndpoint(this.endpoint);
+  }
+
   private async getHeaders(extra?: Record<string, string>): Promise<HeadersInit> {
     const headers: Record<string, string> = {
       'Content-Type': 'application/json',
@@ -171,10 +239,8 @@ export class CustomWorkerLocker implements CloudLockerAdapter {
     vaultId: string,
     options: { ifNoneMatch?: string | null } = {}
   ): Promise<CloudLockerGetResult> {
-    if (!this.endpoint) {
-      throw new Error('Cloud sync endpoint is not configured. Open Cloud Sync settings and enter your Cloudflare Worker URL.');
-    }
-    const url = `${this.endpoint}/api/vault/${encodeURIComponent(vaultId)}`;
+    const base = this.assertEndpoint();
+    const url = `${base}/api/vault/${encodeURIComponent(vaultId)}`;
     const controller = new AbortController();
     const timer = setTimeout(() => controller.abort(), 10000);
     const extraHeaders = options.ifNoneMatch ? { 'If-None-Match': options.ifNoneMatch } : undefined;
@@ -230,10 +296,8 @@ export class CustomWorkerLocker implements CloudLockerAdapter {
     envelope: EncryptedVaultEnvelope,
     options?: { ifMatch?: string | null }
   ): Promise<CloudLockerPutResult> {
-    if (!this.endpoint) {
-      throw new Error('Cloud sync endpoint is not configured. Open Cloud Sync settings and enter your Cloudflare Worker URL.');
-    }
-    const url = `${this.endpoint}/api/vault/${encodeURIComponent(vaultId)}`;
+    const base = this.assertEndpoint();
+    const url = `${base}/api/vault/${encodeURIComponent(vaultId)}`;
     const controller = new AbortController();
     const timer = setTimeout(() => controller.abort(), 10000);
     const extraHeaders = options?.ifMatch ? { 'If-Match': options.ifMatch } : undefined;
@@ -381,9 +445,16 @@ export interface EndpointProbeResult {
  * Probes a Cloudflare Worker or serverless sync endpoint to check deployment and connectivity.
  */
 export async function probeEndpoint(endpointUrl: string): Promise<EndpointProbeResult> {
-  const base = (endpointUrl || '').trim().replace(/\/+$/, '');
-  if (!base) {
+  const raw = (endpointUrl || '').trim();
+  if (!raw) {
     return { ok: false, message: 'Endpoint URL cannot be empty.' };
+  }
+
+  let base: string;
+  try {
+    base = validateSyncEndpoint(raw);
+  } catch (err: any) {
+    return { ok: false, message: err?.message || 'Invalid sync endpoint URL.' };
   }
 
   const healthUrl = `${base}/api/health`;

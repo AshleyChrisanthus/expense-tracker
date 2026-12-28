@@ -67,3 +67,11 @@ export interface SyncStatus {
   itemCount?: number;
   vaultId?: string;
 }
+
+export interface PendingPairingRequest {
+  vaultId: string;
+  secretKey: string;
+  provider: SyncProviderType;
+  customEndpoint?: string;
+  endpointOrigin: string;
+}
