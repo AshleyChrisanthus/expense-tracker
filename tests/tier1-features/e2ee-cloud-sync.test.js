@@ -1246,4 +1246,57 @@ describe('Tier 1: End-to-End Encrypted (E2EE) Cloud Sync & QR Pairing (Issue #19
       /unexpected origin/
     );
   });
+
+  it('should gzip-compress E2EE payloads, stay backward-compatible with uncompressed vaults & enforce 32-byte keys', async () => {
+    const {
+      generateSecretKey,
+      encryptPayload,
+      decryptPayload,
+      deriveVaultAuthToken,
+      bytesToBase64Url
+    } = await getSyncModules();
+
+    const secretKey = await generateSecretKey();
+    const repetitivePayload = {
+      version: 1,
+      updatedAt: new Date().toISOString(),
+      deviceId: 'dev-gzip',
+      transactions: Array.from({ length: 40 }, (_, i) => ({
+        id: `tx-gz-${i}`,
+        date: '2026-12-28',
+        amount: 25.5,
+        type: 'expense',
+        paymentModeId: 'bank',
+        category: 'Groceries',
+        description: 'Weekly supermarket groceries and household essentials',
+        createdAt: 1700000000000 + i
+      })),
+      paymentModes: [],
+      categories: ['Groceries'],
+      banners: [],
+      tombstones: []
+    };
+
+    const compressedEnv = await encryptPayload(repetitivePayload, secretKey, 'dev-gzip');
+    const plainEnv = await encryptPayload(repetitivePayload, secretKey, 'dev-gzip', { compress: false });
+
+    assert.ok(
+      compressedEnv.ciphertext.length < plainEnv.ciphertext.length,
+      `Expected gzip ciphertext (${compressedEnv.ciphertext.length}) < plain ciphertext (${plainEnv.ciphertext.length})`
+    );
+
+    const decCompressed = await decryptPayload(compressedEnv, secretKey);
+    const decPlain = await decryptPayload(plainEnv, secretKey);
+    assert.deepEqual(decCompressed.transactions, repetitivePayload.transactions);
+    assert.deepEqual(decPlain.transactions, repetitivePayload.transactions);
+
+    // Enforce strict 32-byte key length across encrypt, decrypt & HKDF derivation
+    const shortKey = bytesToBase64Url(new Uint8Array(16).fill(1));
+    await assert.rejects(() => encryptPayload(repetitivePayload, shortKey, 'dev-gzip'), /32 bytes/);
+    await assert.rejects(() => decryptPayload(compressedEnv, shortKey), /32 bytes/);
+    await assert.rejects(() => deriveVaultAuthToken(shortKey), /32 bytes/);
+
+    // Reject malformed envelope missing iv/ciphertext
+    await assert.rejects(() => decryptPayload({ v: 1, iv: '', ciphertext: 'abc' }, secretKey), /Malformed/);
+  });
 });

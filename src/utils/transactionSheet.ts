@@ -178,8 +178,8 @@ export function formatDateDisplay(dateStr: string): string {
  * Handles single lines, multi-line notes with date headers, transfer notations, income lines, etc.
  */
 export function parseKeepSnippet(snippet: string, currentModes: PaymentMode[]): Partial<Transaction> | null {
-  if (!snippet || !snippet.trim()) return null;
-  const text = snippet.trim();
+  if (!snippet || typeof snippet !== 'string' || !snippet.trim()) return null;
+  const text = snippet.trim().slice(0, 5000);
 
   // 1. First run the standard Google Keep parser
   const parsedList = parseGoogleKeepText(text, currentModes);
@@ -194,12 +194,18 @@ export function parseKeepSnippet(snippet: string, currentModes: PaymentMode[]): 
 
   // 2. Fallback heuristic parsing for raw single line without strict punctuation
   // e.g. "$59.87 OVHC (Bupa Insurance)" or "OVHC (Bupa Insurance) $59.87"
-  const lines = text.split('\n').map(l => l.trim()).filter(Boolean);
+  const lines = text
+    .split('\n')
+    .map(l => l.trim())
+    .filter(l => l.length > 0 && l.length <= 500)
+    .map(l => l.replace(/\s+/g, ' '));
   for (const line of lines) {
     if (/total/i.test(line)) continue;
 
     // Check for leading amount: "$59.87 OVHC" or "59.87 - OVHC"
-    const leadingMatch = line.match(/^\$?(\d+(?:\.\d+)?)\$?\s*(?:[-–:]\s*)?(?:from\s+([a-zA-Z0-9_\s]+)\s*[-–:]\s*)?(.*)$/i);
+    const leadingMatch = line.match(
+      /^\$?(\d+(?:\.\d+)?)\$? ?(?:[-–:] ?)?(?:from ([a-zA-Z0-9_]+(?: [a-zA-Z0-9_]+)*) ?[-–:] ?)?(.*)$/i
+    );
     if (leadingMatch) {
       const amount = parseFloat(leadingMatch[1]);
       if (!isNaN(amount) && amount > 0) {
@@ -223,7 +229,7 @@ export function parseKeepSnippet(snippet: string, currentModes: PaymentMode[]): 
     }
 
     // Check for trailing amount: "OVHC (Bupa Insurance) $59.87"
-    const trailingMatch = line.match(/^(.*?)\s+(?:[-–:]\s*)?\$?(\d+(?:\.\d+)?)\$?$/i);
+    const trailingMatch = line.match(/^(.+?) (?:[-–:] )?\$?(\d+(?:\.\d+)?)\$?$/i);
     if (trailingMatch) {
       const desc = trailingMatch[1].trim();
       const amount = parseFloat(trailingMatch[2]);

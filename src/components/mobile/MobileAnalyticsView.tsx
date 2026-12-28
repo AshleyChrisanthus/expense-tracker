@@ -8,7 +8,7 @@ import {
   Scale, 
   SlidersHorizontal, 
   Download, 
-  Sparkles, 
+  Cloud, 
   Database,
   Calendar,
   CheckCircle2,
@@ -44,7 +44,6 @@ interface MobileAnalyticsViewProps {
   onSelectMode?: (modeId: string) => void;
   onSelectBanner?: (bannerId: string) => void;
   onExportJson?: () => void;
-  onOpenKeepSync?: () => void;
   onOpenCloudSync?: () => void;
 }
 
@@ -59,7 +58,6 @@ export const MobileAnalyticsView: React.FC<MobileAnalyticsViewProps> = ({
   onSelectMode,
   onSelectBanner: _onSelectBanner,
   onExportJson,
-  onOpenKeepSync,
   onOpenCloudSync
 }) => {
   // 1. Timeframe state
@@ -754,20 +752,14 @@ export const MobileAnalyticsView: React.FC<MobileAnalyticsViewProps> = ({
             <span>Export JSON</span>
           </button>
 
-          {/* Action 2: Keep Sync */}
+          {/* Action 2: Cloud Sync */}
           <button
             type="button"
-            onClick={() => {
-              if (onOpenKeepSync) {
-                onOpenKeepSync();
-              } else if (onOpenCloudSync) {
-                onOpenCloudSync();
-              }
-            }}
+            onClick={() => onOpenCloudSync?.()}
             className="apple-btn py-2.5 px-3 rounded-2xl bg-[var(--accent-bg)] hover:bg-[var(--accent)]/20 border border-[var(--accent)]/40 flex items-center justify-center gap-2 text-xs font-bold text-[var(--accent)] shadow-sm transition-all cursor-pointer"
           >
-            <Sparkles className="w-3.5 h-3.5" />
-            <span>Keep Sync</span>
+            <Cloud className="w-3.5 h-3.5" />
+            <span>Cloud Sync</span>
           </button>
         </div>
       </section>

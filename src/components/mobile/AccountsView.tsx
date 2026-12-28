@@ -240,7 +240,7 @@ export const AccountsView: React.FC<AccountsViewProps> = ({
             </div>
           </button>
 
-          {/* JSON Backup & Keep Notes */}
+          {/* JSON Backup & Restore */}
           <button
             type="button"
             onClick={onOpenImportExportModal}
@@ -250,7 +250,7 @@ export const AccountsView: React.FC<AccountsViewProps> = ({
               <FileJson className="w-4 h-4" />
             </div>
             <div>
-              <div className="text-xs font-bold text-[var(--text-primary)]">Backup & Keep</div>
+              <div className="text-xs font-bold text-[var(--text-primary)]">Backup & JSON</div>
               <div className="text-[10px] text-[var(--text-secondary)]">Export / Import data</div>
             </div>
           </button>

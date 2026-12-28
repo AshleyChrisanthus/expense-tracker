@@ -40,7 +40,7 @@ export function bytesToBase64Url(bytes: Uint8Array): string {
 }
 
 export function base64UrlToBytes(base64url: string): Uint8Array {
-  let str = base64url.replace(/-/g, '+').replace(/_/g, '/');
+  let str = base64url.trim().replace(/-/g, '+').replace(/_/g, '/');
   while (str.length % 4) {
     str += '=';
   }
@@ -77,6 +77,9 @@ export function generateVaultId(): string {
 async function importAesKey(secretKeyBase64Url: string): Promise<CryptoKey> {
   const c = typeof crypto !== 'undefined' ? crypto : (globalThis as any).crypto;
   const rawBytes = base64UrlToBytes(secretKeyBase64Url);
+  if (rawBytes.byteLength !== 32) {
+    throw new Error(`Invalid AES-GCM key length: expected 32 bytes (256 bits), got ${rawBytes.byteLength} bytes`);
+  }
   return await c.subtle.importKey(
     'raw',
     rawBytes as unknown as BufferSource,
@@ -125,14 +128,69 @@ export async function deriveKeyFromPassphrase(
   };
 }
 
+// Gzip magic header (RFC 1952) for auto-detecting compressed vs legacy plain JSON payloads
+const GZIP_MAGIC_0 = 0x1f;
+const GZIP_MAGIC_1 = 0x8b;
+
+async function readStreamBytes(stream: ReadableStream<Uint8Array>): Promise<Uint8Array> {
+  const reader = stream.getReader();
+  const chunks: Uint8Array[] = [];
+  let total = 0;
+  while (true) {
+    const { done, value } = await reader.read();
+    if (done) break;
+    if (value && value.byteLength > 0) {
+      chunks.push(value);
+      total += value.byteLength;
+    }
+  }
+  const merged = new Uint8Array(total);
+  let offset = 0;
+  for (const chunk of chunks) {
+    merged.set(chunk, offset);
+    offset += chunk.byteLength;
+  }
+  return merged;
+}
+
+/**
+ * Compress bytes using the browser/Node standard CompressionStream('gzip').
+ * Falls back to returning the original bytes if CompressionStream is unavailable.
+ */
+export async function compressGzip(input: Uint8Array): Promise<Uint8Array> {
+  if (typeof CompressionStream !== 'function') {
+    return input;
+  }
+  const stream = new Blob([input as unknown as BlobPart])
+    .stream()
+    .pipeThrough(new CompressionStream('gzip'));
+  return await readStreamBytes(stream as unknown as ReadableStream<Uint8Array>);
+}
+
+/**
+ * Decompress gzip bytes using the browser/Node standard DecompressionStream('gzip').
+ */
+export async function decompressGzip(input: Uint8Array): Promise<Uint8Array> {
+  if (typeof DecompressionStream !== 'function') {
+    throw new Error('DecompressionStream("gzip") is not available in this environment.');
+  }
+  const stream = new Blob([input as unknown as BlobPart])
+    .stream()
+    .pipeThrough(new DecompressionStream('gzip'));
+  return await readStreamBytes(stream as unknown as ReadableStream<Uint8Array>);
+}
+
 /**
  * Encrypt a DecryptedSyncPayload with AES-GCM 256-bit.
+ * Gzip-compresses JSON bytes client-side before encryption (when smaller and supported)
+ * while keeping the outer EncryptedVaultEnvelope schema unchanged for zero-knowledge servers.
  * Generates a fresh random 12-byte IV for every encryption call.
  */
 export async function encryptPayload(
   payload: DecryptedSyncPayload,
   secretKeyBase64Url: string,
-  deviceId: string
+  deviceId: string,
+  options?: { compress?: boolean }
 ): Promise<EncryptedVaultEnvelope> {
   const c = typeof crypto !== 'undefined' ? crypto : (globalThis as any).crypto;
   const key = await importAesKey(secretKeyBase64Url);
@@ -140,7 +198,15 @@ export async function encryptPayload(
   c.getRandomValues(iv);
 
   const encoder = new TextEncoder();
-  const plaintextBytes = encoder.encode(JSON.stringify(payload));
+  const rawBytes = encoder.encode(JSON.stringify(payload));
+  let plaintextBytes: Uint8Array = rawBytes;
+
+  if (options?.compress !== false && typeof CompressionStream === 'function') {
+    const compressed = await compressGzip(rawBytes);
+    if (compressed.byteLength < rawBytes.byteLength) {
+      plaintextBytes = compressed;
+    }
+  }
 
   const ciphertextBuffer = await c.subtle.encrypt(
     {
@@ -163,14 +229,19 @@ export async function encryptPayload(
 
 /**
  * Decrypt an EncryptedVaultEnvelope using AES-GCM 256-bit.
+ * Auto-detects gzip-compressed payloads (0x1f 0x8b magic bytes) while remaining
+ * backward-compatible with legacy uncompressed UTF-8 JSON payloads.
  * Rejects if ciphertext is tampered or the key is wrong.
  */
 export async function decryptPayload(
   envelope: EncryptedVaultEnvelope,
   secretKeyBase64Url: string
 ): Promise<DecryptedSyncPayload> {
-  if (envelope.v !== 1) {
-    throw new Error(`Unsupported envelope version: ${envelope.v}`);
+  if (!envelope || envelope.v !== 1) {
+    throw new Error(`Unsupported envelope version: ${envelope?.v}`);
+  }
+  if (!envelope.iv || !envelope.ciphertext) {
+    throw new Error('Malformed encrypted vault envelope: missing iv or ciphertext');
   }
 
   const c = typeof crypto !== 'undefined' ? crypto : (globalThis as any).crypto;
@@ -188,8 +259,15 @@ export async function decryptPayload(
     ciphertextBytes as unknown as BufferSource
   );
 
+  const decryptedBytes = new Uint8Array(decryptedBuffer);
+  const isGzip =
+    decryptedBytes.byteLength >= 2 &&
+    decryptedBytes[0] === GZIP_MAGIC_0 &&
+    decryptedBytes[1] === GZIP_MAGIC_1;
+  const jsonBytes = isGzip ? await decompressGzip(decryptedBytes) : decryptedBytes;
+
   const decoder = new TextDecoder();
-  const jsonStr = decoder.decode(decryptedBuffer);
+  const jsonStr = decoder.decode(jsonBytes);
   return JSON.parse(jsonStr) as DecryptedSyncPayload;
 }
 
@@ -201,8 +279,8 @@ export async function decryptPayload(
 export async function deriveVaultAuthToken(secretKeyBase64Url: string): Promise<string> {
   const c = typeof crypto !== 'undefined' ? crypto : (globalThis as any).crypto;
   const rawBytes = base64UrlToBytes(secretKeyBase64Url);
-  if (rawBytes.byteLength === 0) {
-    throw new Error('Secret key must not be empty');
+  if (rawBytes.byteLength !== 32) {
+    throw new Error(`Invalid AES-GCM key length: expected 32 bytes (256 bits), got ${rawBytes.byteLength} bytes`);
   }
   const enc = new TextEncoder();
 

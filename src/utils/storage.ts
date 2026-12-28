@@ -160,9 +160,18 @@ export function mergeImportedState(current: ExpenseDataState, incoming: ExpenseD
   };
 }
 
-// Google Keep text parser to easily paste from Keep notes!
+const MAX_KEEP_INPUT_CHARS = 50_000;
+const MAX_KEEP_LINE_CHARS = 500;
+
+// Google Keep text parser (linear-time non-overlapping patterns with input bounds)
 export function parseGoogleKeepText(text: string, currentModes: PaymentMode[]): Partial<Transaction>[] {
-  const lines = text.split('\n').map(l => l.trim()).filter(Boolean);
+  if (!text || typeof text !== 'string') return [];
+  const boundedText = text.length > MAX_KEEP_INPUT_CHARS ? text.slice(0, MAX_KEEP_INPUT_CHARS) : text;
+  const lines = boundedText
+    .split('\n')
+    .map(l => l.trim())
+    .filter(l => l.length > 0 && l.length <= MAX_KEEP_LINE_CHARS)
+    .map(l => l.replace(/\s+/g, ' '));
   const results: Partial<Transaction>[] = [];
   let currentDate = getLocalDateString();
 
@@ -172,7 +181,7 @@ export function parseGoogleKeepText(text: string, currentModes: PaymentMode[]): 
   };
 
   for (const line of lines) {
-    const dateMatch = line.match(/^([a-zA-Z]+)\s+(\d{1,2})(?:,?\s*(\d{4}))?/i);
+    const dateMatch = line.match(/^([a-zA-Z]+) (\d{1,2})(?:,? (\d{4}))?/i);
     if (dateMatch) {
       const monthStr = dateMatch[1].toLowerCase();
       const day = dateMatch[2].padStart(2, '0');
@@ -183,7 +192,9 @@ export function parseGoogleKeepText(text: string, currentModes: PaymentMode[]): 
       }
     }
 
-    const transferMatch = line.match(/transfer(?:red)?\s*(\d+(?:\.\d+)?)\$?\s*from\s*([a-zA-Z0-9_\s]+)\s*to\s*([a-zA-Z0-9_\s]+)(?:\(\+?(\d+(?:\.\d+)?)\$?\s*(?:charge|fee)?\))?/i);
+    const transferMatch = line.match(
+      /transfer(?:red)? ?(\d+(?:\.\d+)?)\$? from ([a-zA-Z0-9_]+(?: [a-zA-Z0-9_]+)*) to ([a-zA-Z0-9_]+(?: [a-zA-Z0-9_]+)*)(?: ?\(\+?(\d+(?:\.\d+)?)\$? ?(?:charge|fee)?\))?/i
+    );
     if (transferMatch) {
       const amount = parseFloat(transferMatch[1]);
       const fromModeRaw = transferMatch[2].trim().toLowerCase();
@@ -209,7 +220,7 @@ export function parseGoogleKeepText(text: string, currentModes: PaymentMode[]): 
       continue;
     }
 
-    const incomeMatch = line.match(/put\s*(\d+(?:\.\d+)?)\$?\s*in\s*([a-zA-Z0-9_\s]+)/i);
+    const incomeMatch = line.match(/put ?(\d+(?:\.\d+)?)\$? in ([a-zA-Z0-9_]+(?: [a-zA-Z0-9_]+)*)/i);
     if (incomeMatch) {
       const amount = parseFloat(incomeMatch[1]);
       const modeRaw = incomeMatch[2].trim().toLowerCase();
@@ -228,7 +239,7 @@ export function parseGoogleKeepText(text: string, currentModes: PaymentMode[]): 
       continue;
     }
 
-    const expenseMatch = line.match(/^\$?(\d+(?:\.\d+)?)\$?\s*[-–]\s*(?:from\s*)?([a-zA-Z0-9_\s]+)\s*[-–]\s*(.*)$/i);
+    const expenseMatch = line.match(/^\$?(\d+(?:\.\d+)?)\$? ?[-–] ?(?:from )?([a-zA-Z0-9_]+(?: [a-zA-Z0-9_]+)*) ?[-–] ?(.*)$/i);
     if (expenseMatch) {
       const amount = parseFloat(expenseMatch[1]);
       const modeRaw = expenseMatch[2].trim().toLowerCase();

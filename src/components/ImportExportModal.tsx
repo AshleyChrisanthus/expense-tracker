@@ -3,11 +3,8 @@ import {
   Download, 
   Upload, 
   FileJson, 
-  Sparkles, 
   RotateCcw, 
   AlertTriangle,
-  Copy,
-  PlusCircle,
   FolderSync,
   FolderCheck,
   FolderX,
@@ -24,12 +21,10 @@ import { ToggleSwitch } from './ui/ToggleSwitch';
 import { FormField } from './ui/FormField';
 import { SelectField } from './ui/SelectField';
 import { FileUploadButton } from './ui/FileUploadButton';
-import { useLiveAnnouncer } from './ui/LiveAnnouncer';
 import { ExpenseDataState, Transaction } from '../types/expense';
 import { 
   exportToJsonFile, 
   validateImportData, 
-  parseGoogleKeepText,
   mergeImportedState,
   DEFAULT_PAYMENT_MODES,
   DEFAULT_CATEGORIES
@@ -58,8 +53,7 @@ interface ImportExportModalProps {
   onClose: () => void;
   currentState: ExpenseDataState;
   onUpdateState: (newState: ExpenseDataState) => void;
-  initialTab?: 'json' | 'keep' | 'danger';
-  initialKeepText?: string;
+  initialTab?: 'json' | 'danger';
   autoBackupSettings?: AutoBackupSettings;
   onUpdateAutoBackupSettings?: (settings: AutoBackupSettings) => void;
   onManualBackupSuccess?: () => void;
@@ -71,16 +65,12 @@ export const ImportExportModal: React.FC<ImportExportModalProps> = ({
   currentState,
   onUpdateState,
   initialTab,
-  initialKeepText,
   autoBackupSettings: propAutoSettings,
   onUpdateAutoBackupSettings,
   onManualBackupSuccess
 }) => {
-  const { announceDebounced } = useLiveAnnouncer();
-  const [activeTab, setActiveTab] = useState<'json' | 'keep' | 'danger'>(initialTab || 'json');
+  const [activeTab, setActiveTab] = useState<'json' | 'danger'>(initialTab || 'json');
   const [importMode, setImportMode] = useState<'replace' | 'merge'>('merge');
-  const [keepText, setKeepText] = useState(initialKeepText || '');
-  const [parsedPreview, setParsedPreview] = useState<Partial<Transaction>[]>([]);
   const [importStatus, setImportStatus] = useState<string | null>(null);
 
   // Linked exports folder state
@@ -116,11 +106,8 @@ export const ImportExportModal: React.FC<ImportExportModalProps> = ({
       if (initialTab) {
         setActiveTab(initialTab);
       }
-      if (initialKeepText) {
-        handleParseKeep(initialKeepText);
-      }
     }
-  }, [isOpen, initialTab, initialKeepText]);
+  }, [isOpen, initialTab]);
 
   const loadLinkedFolderStatus = async () => {
     try {
@@ -233,50 +220,6 @@ export const ImportExportModal: React.FC<ImportExportModalProps> = ({
     reader.readAsText(file);
   };
 
-  const handleParseKeep = (text: string) => {
-    setKeepText(text);
-    if (!text.trim()) {
-      setParsedPreview([]);
-      return;
-    }
-    const parsed = parseGoogleKeepText(text, currentState.paymentModes);
-    setParsedPreview(parsed);
-    announceDebounced(
-      'keep-parse',
-      parsed.length > 0
-        ? `Detected ${parsed.length} ${parsed.length === 1 ? 'item' : 'items'} from Google Keep note.`
-        : 'No valid transactions detected.',
-      350
-    );
-  };
-
-  const handleImportKeepRecords = () => {
-    if (parsedPreview.length === 0) return;
-    const newItems: Transaction[] = parsedPreview.map(p => ({
-      id: p.id || 'keep-' + Math.random().toString(36).substring(2, 9),
-      date: p.date || new Date().toISOString().split('T')[0],
-      amount: p.amount || 0,
-      type: p.type || 'expense',
-      paymentModeId: p.paymentModeId || 'bank',
-      toPaymentModeId: p.toPaymentModeId,
-      fee: p.fee,
-      category: p.category || 'Other',
-      description: p.description || 'Imported expense',
-      notes: p.notes,
-      status: p.status || 'completed',
-      createdAt: p.createdAt || Date.now()
-    }));
-
-    onUpdateState({
-      ...currentState,
-      transactions: [...newItems, ...currentState.transactions]
-    });
-
-    setKeepText('');
-    setParsedPreview([]);
-    setImportStatus(`Successfully imported ${newItems.length} transactions from Keep notes!`);
-  };
-
   const handleResetToKeepSample = () => {
     if (confirm('Load sample transactions to preview the app?')) {
       const demoTransactions: Transaction[] = [
@@ -329,7 +272,7 @@ export const ImportExportModal: React.FC<ImportExportModalProps> = ({
       isOpen={isOpen}
       onClose={onClose}
       title="Data Management"
-      subtitle="Auto-exports folder, JSON backups & Google Keep parser"
+      subtitle="Auto-exports folder & JSON backups"
       maxWidthClass="max-w-xl"
       closeLabel="Close data management modal"
       icon={
@@ -342,7 +285,6 @@ export const ImportExportModal: React.FC<ImportExportModalProps> = ({
           <TabGroup
             tabs={[
               { id: 'json', label: 'Exports Folder & JSON' },
-              { id: 'keep', label: 'Keep Note Importer', icon: <Sparkles className="w-3.5 h-3.5" /> },
               {
                 id: 'danger',
                 label: 'Reset & Clear',
@@ -724,66 +666,7 @@ export const ImportExportModal: React.FC<ImportExportModalProps> = ({
         </div>
       )}
 
-      {/* Tab 2: Keep Note Importer */}
-      {activeTab === 'keep' && (
-        <div id="import-export-panel-keep" role="tabpanel" aria-labelledby="import-export-tab-keep" className="space-y-3">
-          <div className="flex items-center justify-between gap-2 flex-wrap">
-            <label htmlFor="keep-import-textarea" className="text-xs font-semibold text-[var(--text-primary)]">
-              Paste Google Keep Text Format:
-            </label>
-            <button
-              type="button"
-              onClick={() => handleParseKeep(`January 15, 2025\n250$-from bank- monthly rent\n\nJanuary 14, 2025\n4.50$-from cash- morning coffee\n32.40$-from bank- weekly groceries\n\nJanuary 10, 2025\nTransferred 500$ from forex to bank(+5$ fee)`)}
-              className="text-[11px] text-[var(--accent-text,var(--accent))] hover:underline flex items-center gap-1 cursor-pointer"
-            >
-              <Copy className="w-3 h-3" aria-hidden="true" /> Paste example
-            </button>
-          </div>
-
-          <textarea
-            id="keep-import-textarea"
-            rows={4}
-            value={keepText}
-            onChange={(e) => handleParseKeep(e.target.value)}
-            placeholder="e.g.&#10;January 15, 2025&#10;250$-from bank- monthly rent&#10;4.50$-from cash- morning coffee&#10;Transferred 500$ from forex to bank(+5$ fee)"
-            className="apple-input font-mono text-xs"
-          />
-
-          {parsedPreview.length > 0 && (
-            <div className="space-y-2">
-              <div className="flex items-center justify-between gap-2 flex-wrap">
-                <span className="text-xs font-semibold text-[var(--text-secondary)]">
-                  Detected {parsedPreview.length} items:
-                </span>
-                <button
-                  type="button"
-                  onClick={handleImportKeepRecords}
-                  className="apple-btn apple-btn-primary text-xs py-1.5"
-                >
-                  <PlusCircle className="w-3.5 h-3.5" aria-hidden="true" /> Import These Items
-                </button>
-              </div>
-
-              <div className="max-h-40 overflow-y-auto space-y-1.5 p-2 rounded-xl bg-[var(--bg-secondary)] border border-[var(--border-light)]">
-                {parsedPreview.map((item, idx) => (
-                  <div key={idx} className="flex items-center justify-between gap-2 text-xs p-1.5 rounded-lg bg-[var(--bg-primary)]/50 flex-wrap">
-                    <div className="flex items-center gap-2 min-w-0">
-                      <span className="font-mono text-[var(--text-secondary)] shrink-0">{item.date}</span>
-                      <span className="font-medium text-[var(--text-primary)] break-words">{item.description}</span>
-                    </div>
-                    <div className="flex items-center gap-2 shrink-0">
-                      <span className="text-[10px] px-1.5 py-0.5 rounded bg-[var(--accent-bg)] text-[var(--accent-text,var(--accent))]">{item.paymentModeId}</span>
-                      <span className="font-semibold text-[var(--status-expense-text)] font-mono">${item.amount?.toFixed(2)}</span>
-                    </div>
-                  </div>
-                ))}
-              </div>
-            </div>
-          )}
-        </div>
-      )}
-
-      {/* Tab 3: Danger / Reset */}
+      {/* Tab 2: Danger / Reset */}
       {activeTab === 'danger' && (
         <div id="import-export-panel-danger" role="tabpanel" aria-labelledby="import-export-tab-danger" className="space-y-4">
           <div className="p-4 rounded-xl bg-[var(--bg-secondary)] border border-[var(--border-light)] flex items-center justify-between gap-3 flex-wrap">

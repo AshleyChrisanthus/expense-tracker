@@ -148,7 +148,7 @@ export const App: React.FC = () => {
   const [isCategoriesModalOpen, setIsCategoriesModalOpen] = useState(false);
   const [isBannersModalOpen, setIsBannersModalOpen] = useState(false);
   const [isImportExportOpen, setIsImportExportOpen] = useState(false);
-  const [importExportInitialTab, setImportExportInitialTab] = useState<'json' | 'keep' | 'danger'>('json');
+  const [importExportInitialTab, setImportExportInitialTab] = useState<'json' | 'danger'>('json');
   const [isSyncModalOpen, setIsSyncModalOpen] = useState(false);
   const [syncStatus, setSyncStatus] = useState<SyncStatus>(() => syncManager.getStatus());
   const [showAnalytics, setShowAnalytics] = useState(false);
@@ -255,31 +255,6 @@ export const App: React.FC = () => {
     setSelectedBannerFilter('all');
     setSearchQuery('');
   };
-
-  // Incoming Web Share Target parameters (PWA mobile share sheet)
-  const [sharedKeepText, setSharedKeepText] = useState<string | null>(null);
-
-  useEffect(() => {
-    if (typeof window === 'undefined') return;
-    try {
-      const params = new URLSearchParams(window.location.search);
-      const shareText = params.get('share_text') || params.get('text');
-      const shareTitle = params.get('share_title') || params.get('title');
-      const shareUrl = params.get('share_url') || params.get('url');
-
-      if (shareText || shareTitle || shareUrl) {
-        const combined = [shareTitle, shareText, shareUrl].filter(Boolean).join('\n');
-        setSharedKeepText(combined);
-        setIsImportExportOpen(true);
-
-        // Clean search query from URL without reloading
-        const cleanUrl = window.location.pathname + window.location.hash;
-        window.history.replaceState({}, document.title, cleanUrl);
-      }
-    } catch (err) {
-      console.warn('Error reading share target parameters:', err);
-    }
-  }, []);
 
   // Sync manager integration & URL hash pairing (#sync=v1:...)
   const dataStateRef = React.useRef<ExpenseDataState>(dataState);
@@ -1511,10 +1486,6 @@ export const App: React.FC = () => {
               setMobileTab('feed');
             }}
             onExportJson={handleExportJson}
-            onOpenKeepSync={() => {
-              setImportExportInitialTab('keep');
-              setIsImportExportOpen(true);
-            }}
             onOpenCloudSync={() => setIsSyncModalOpen(true)}
           />
         ) : mobileTab === 'recurring' ? (
@@ -1801,10 +1772,6 @@ export const App: React.FC = () => {
             onClose={() => setShowAnalytics(false)}
             syncStatus={syncStatus}
             onExportJson={handleExportJson}
-            onOpenKeepSync={() => {
-              setImportExportInitialTab('keep');
-              setIsImportExportOpen(true);
-            }}
             onOpenCloudSync={() => setIsSyncModalOpen(true)}
           />
         ) : (
@@ -2917,13 +2884,11 @@ export const App: React.FC = () => {
         isOpen={isImportExportOpen}
         onClose={() => {
           setIsImportExportOpen(false);
-          setSharedKeepText(null);
           setImportExportInitialTab('json');
         }}
         currentState={dataState}
         onUpdateState={handleUpdateDataState}
-        initialTab={sharedKeepText ? 'keep' : importExportInitialTab}
-        initialKeepText={sharedKeepText || undefined}
+        initialTab={importExportInitialTab}
         autoBackupSettings={autoBackupSettings}
         onUpdateAutoBackupSettings={setAutoBackupSettings}
         onManualBackupSuccess={handleManualBackupRecorded}

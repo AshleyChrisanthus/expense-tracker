@@ -7,23 +7,21 @@ import { updateCacheBusting, computeFileHash } from '../../scripts/cache_bust.js
 describe('Tier 1: PWA Installation, Service Worker & Web Share Target (Issue #18)', () => {
   const rootDir = process.cwd();
 
-  it('should have a valid manifest.webmanifest with standalone mode and share_target', () => {
+  it('should have a valid manifest.webmanifest with standalone mode and no share_target', () => {
     const manifestPath = path.resolve(rootDir, 'manifest.webmanifest');
+    const publicManifestPath = path.resolve(rootDir, 'public/manifest.webmanifest');
     assert.ok(fs.existsSync(manifestPath), 'manifest.webmanifest must exist');
+    assert.ok(fs.existsSync(publicManifestPath), 'public/manifest.webmanifest must exist');
 
-    const manifest = JSON.parse(fs.readFileSync(manifestPath, 'utf8'));
-    assert.equal(manifest.display, 'standalone');
-    assert.equal(manifest.theme_color, '#0b0f17');
-    assert.equal(manifest.background_color, '#0b0f17');
-    assert.ok(Array.isArray(manifest.icons), 'icons must be an array');
-    assert.ok(manifest.icons.length >= 3, 'at least 3 icons defined');
-
-    // Verify share_target
-    assert.ok(manifest.share_target, 'share_target must be configured');
-    assert.equal(manifest.share_target.action, '/');
-    assert.equal(manifest.share_target.params.text, 'share_text');
-    assert.equal(manifest.share_target.params.title, 'share_title');
-    assert.equal(manifest.share_target.params.url, 'share_url');
+    for (const targetPath of [manifestPath, publicManifestPath]) {
+      const manifest = JSON.parse(fs.readFileSync(targetPath, 'utf8'));
+      assert.equal(manifest.display, 'standalone');
+      assert.equal(manifest.theme_color, '#0b0f17');
+      assert.equal(manifest.background_color, '#0b0f17');
+      assert.ok(Array.isArray(manifest.icons), 'icons must be an array');
+      assert.ok(manifest.icons.length >= 3, 'at least 3 icons defined');
+      assert.equal(manifest.share_target, undefined, `${path.basename(targetPath)} must not expose share_target`);
+    }
   });
 
   it('should generate all required PWA icons with correct dimensions and PNG headers', () => {

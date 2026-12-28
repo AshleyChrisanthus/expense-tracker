@@ -34,7 +34,6 @@ interface VisualAnalyticsProps {
   onClose: () => void;
   syncStatus?: SyncStatus;
   onExportJson?: () => void;
-  onOpenKeepSync?: () => void;
   onOpenCloudSync?: () => void;
 }
 
@@ -253,7 +252,6 @@ export const VisualAnalytics: React.FC<VisualAnalyticsProps> = ({
   onClose,
   syncStatus,
   onExportJson,
-  onOpenKeepSync,
   onOpenCloudSync
 }) => {
   // Visual Analytics Active Tab: 'overview' | 'stitch' | 'categories' | 'modes' | 'banners' | 'trends'
@@ -756,7 +754,6 @@ export const VisualAnalytics: React.FC<VisualAnalyticsProps> = ({
           onSelectMode={onSelectMode}
           onSelectBanner={onSelectBanner}
           onExportJson={onExportJson}
-          onOpenKeepSync={onOpenKeepSync}
           onOpenCloudSync={onOpenCloudSync}
         />
       ) : (
