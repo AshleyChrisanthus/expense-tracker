@@ -23,6 +23,8 @@ export interface EncryptedVaultEnvelope {
   ciphertext: string; // Base64 encrypted payload
   updatedAt: string; // ISO 8601 string
   deviceId: string; // Device that wrote this update
+  revision?: number; // Server-assigned monotonic revision number
+  expectedRevision?: number; // Optimistic concurrency guard sent on PUT
 }
 
 export interface SyncTombstone {

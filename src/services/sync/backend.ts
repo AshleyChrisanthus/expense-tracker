@@ -1,4 +1,5 @@
 import type { EncryptedVaultEnvelope, SyncConfig } from './types';
+import { deriveVaultAuthToken } from './crypto';
 
 export interface CloudLockerAdapter {
   get(vaultId: string): Promise<EncryptedVaultEnvelope | null>;
@@ -104,21 +105,30 @@ export class RestfulApiRelayLocker implements CloudLockerAdapter {
 export class CustomWorkerLocker implements CloudLockerAdapter {
   private endpoint: string;
   private authHeader?: string;
+  private secretKey?: string;
+  private cachedDerivedToken?: string;
 
-  constructor(endpoint: string, authHeader?: string) {
-    this.endpoint = endpoint.replace(/\/+$/, '');
+  constructor(endpoint: string, authHeader?: string, secretKey?: string) {
+    this.endpoint = (endpoint || '').trim().replace(/\/+$/, '');
     this.authHeader = authHeader;
+    this.secretKey = secretKey;
   }
 
-  private getHeaders(): HeadersInit {
+  private async getHeaders(): Promise<HeadersInit> {
     const headers: Record<string, string> = {
       'Content-Type': 'application/json',
       'X-App-Client': 'ExpenseTracker-E2EE-v1'
     };
-    if (this.authHeader) {
-      headers['Authorization'] = this.authHeader.startsWith('Bearer ')
-        ? this.authHeader
-        : `Bearer ${this.authHeader}`;
+    const customAuth = this.authHeader?.trim();
+    if (customAuth) {
+      headers['Authorization'] = /^Bearer\s+/i.test(customAuth)
+        ? customAuth
+        : `Bearer ${customAuth}`;
+    } else if (this.secretKey?.trim()) {
+      if (!this.cachedDerivedToken) {
+        this.cachedDerivedToken = await deriveVaultAuthToken(this.secretKey.trim());
+      }
+      headers['Authorization'] = `Bearer ${this.cachedDerivedToken}`;
     }
     return headers;
   }
@@ -132,9 +142,10 @@ export class CustomWorkerLocker implements CloudLockerAdapter {
     const timer = setTimeout(() => controller.abort(), 10000);
 
     try {
+      const headers = await this.getHeaders();
       const res = await fetch(url, {
         method: 'GET',
-        headers: this.getHeaders(),
+        headers,
         signal: controller.signal
       });
 
@@ -145,8 +156,17 @@ export class CustomWorkerLocker implements CloudLockerAdapter {
         throw new Error(`Cloud locker returned HTTP ${res.status}: ${res.statusText}`);
       }
 
-      const data = await res.json();
-      return data as EncryptedVaultEnvelope;
+      const data = (await res.json()) as EncryptedVaultEnvelope;
+      if (data && typeof data === 'object' && data.revision === undefined) {
+        const headerRev = res.headers?.get?.('X-Vault-Version');
+        if (headerRev !== null && headerRev !== undefined && headerRev.trim() !== '') {
+          const parsed = Number(headerRev);
+          if (Number.isInteger(parsed) && parsed >= 0) {
+            data.revision = parsed;
+          }
+        }
+      }
+      return data;
     } catch (err: any) {
       if (err.name === 'AbortError') {
         throw new Error('Cloud sync request timed out (10s)');
@@ -166,9 +186,10 @@ export class CustomWorkerLocker implements CloudLockerAdapter {
     const timer = setTimeout(() => controller.abort(), 10000);
 
     try {
+      const headers = await this.getHeaders();
       const res = await fetch(url, {
         method: 'PUT',
-        headers: this.getHeaders(),
+        headers,
         body: JSON.stringify(envelope),
         signal: controller.signal
       });
@@ -269,7 +290,7 @@ export function createLockerAdapter(config: SyncConfig): CloudLockerAdapter {
   }
 
   const endpoint = config.customEndpoint || DEFAULT_CLOUDFLARE_WORKER_URL;
-  return new CustomWorkerLocker(endpoint, config.customAuthHeader);
+  return new CustomWorkerLocker(endpoint, config.customAuthHeader, config.secretKey);
 }
 
 export interface EndpointProbeResult {

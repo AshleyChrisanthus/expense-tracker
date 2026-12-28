@@ -8,8 +8,6 @@ import { updateCacheBusting } from './cache_bust.js';
 const __filename = fileURLToPath(import.meta.url);
 const __dirname = path.dirname(__filename);
 
-process.env.NODE_TLS_REJECT_UNAUTHORIZED = '0';
-
 function getApiKey() {
   if (process.env.HERENOW_API_KEY) return process.env.HERENOW_API_KEY.trim();
   const credPath = path.join(os.homedir(), '.herenow', 'credentials');

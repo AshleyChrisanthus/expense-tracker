@@ -291,28 +291,73 @@ export class SyncManager {
     this.setStatus('disconnected', null);
   }
 
-  checkUrlHashForPairing(): boolean {
-    if (typeof window === 'undefined') return false;
+  checkUrlHashForPairing(options?: {
+    confirmed?: boolean;
+    confirmPairing?: (details: {
+      vaultId: string;
+      provider: SyncProviderType;
+      customEndpoint: string;
+    }) => boolean;
+  }): boolean {
+    if (typeof window === 'undefined' || !window.location) return false;
     try {
       const hash = window.location.hash;
       if (!hash || !hash.includes('sync=v1:')) return false;
 
-      const match = hash.match(/sync=v1:([^:]+):([^:]+)(?::([^:]+))?(?::([^:]+))?/);
-      if (match) {
-        const vaultId = decodeURIComponent(match[1]);
-        const secretKey = decodeURIComponent(match[2]);
-        const provider = (match[3] as SyncProviderType) || 'custom';
-        const customEndpoint = match[4] ? decodeURIComponent(match[4]) : DEFAULT_CLOUDFLARE_WORKER_URL;
+      const match = hash.match(/sync=v1:([^:]+):([^:]+)(?::([^:]+))?(?::(.+))?/);
 
-        // Security: immediately scrub hash from URL address bar so key is not leaked
-        window.history.replaceState(null, '', window.location.pathname + window.location.search);
+      // Security: immediately scrub hash from URL address bar so key is not leaked
+      window.history?.replaceState?.(null, '', window.location.pathname + window.location.search);
 
-        this.joinVault(vaultId, secretKey, provider, customEndpoint);
-        this.syncNow().catch((err) => {
-          console.warn('[Sync] Initial sync on pairing error:', err);
-        });
-        return true;
+      if (!match) return false;
+
+      const vaultId = decodeURIComponent(match[1]);
+      const secretKey = decodeURIComponent(match[2]);
+      const provider = (match[3] as SyncProviderType) || 'custom';
+      const customEndpoint = match[4] ? decodeURIComponent(match[4]) : DEFAULT_CLOUDFLARE_WORKER_URL;
+
+      if (provider === 'custom' && customEndpoint) {
+        let parsedUrl: URL;
+        try {
+          parsedUrl = new URL(customEndpoint);
+        } catch {
+          console.warn('[Sync] Rejected pairing link with invalid endpoint URL.');
+          return false;
+        }
+        const isLocalHttp =
+          parsedUrl.protocol === 'http:' &&
+          (parsedUrl.hostname === 'localhost' || parsedUrl.hostname === '127.0.0.1');
+        if (parsedUrl.protocol !== 'https:' && !isLocalHttp) {
+          console.warn('[Sync] Rejected pairing link with unsafe endpoint protocol:', parsedUrl.protocol);
+          return false;
+        }
       }
+
+      let confirmed = false;
+      if (options?.confirmed === true) {
+        confirmed = true;
+      } else if (typeof options?.confirmPairing === 'function') {
+        confirmed = Boolean(options.confirmPairing({ vaultId, provider, customEndpoint }));
+      } else if (typeof window.confirm === 'function') {
+        const endpointLabel =
+          provider === 'custom'
+            ? customEndpoint || 'Default Worker'
+            : provider;
+        const replaceNote = this.isConfigured()
+          ? '\n\nWarning: This will replace your currently connected sync vault.'
+          : '';
+        confirmed = window.confirm(
+          `Pair this device with Expense Tracker E2EE Cloud Sync?\n\nVault ID: ${vaultId}\nEndpoint: ${endpointLabel}${replaceNote}\n\nOnly confirm if you opened your own pairing link.`
+        );
+      }
+
+      if (!confirmed) return false;
+
+      this.joinVault(vaultId, secretKey, provider, customEndpoint);
+      this.syncNow().catch((err) => {
+        console.warn('[Sync] Initial sync on pairing error:', err);
+      });
+      return true;
     } catch (_) {}
     return false;
   }
@@ -333,6 +378,12 @@ export class SyncManager {
     try {
       const adapter = createLockerAdapter(this.config);
       const remoteEnvelope = await adapter.get(this.config.vaultId);
+      const remoteRevision =
+        remoteEnvelope &&
+        typeof remoteEnvelope.revision === 'number' &&
+        Number.isInteger(remoteEnvelope.revision)
+          ? remoteEnvelope.revision
+          : undefined;
 
       let remotePayload: DecryptedSyncPayload | null = null;
       if (remoteEnvelope) {
@@ -407,6 +458,9 @@ export class SyncManager {
         this.config.secretKey,
         this.config.deviceId
       );
+      if (remoteRevision !== undefined) {
+        encryptedEnvelope.expectedRevision = remoteRevision;
+      }
 
       await adapter.put(this.config.vaultId, encryptedEnvelope);
 

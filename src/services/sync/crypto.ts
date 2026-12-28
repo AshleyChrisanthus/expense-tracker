@@ -188,3 +188,38 @@ export async function decryptPayload(
   const jsonStr = decoder.decode(decryptedBuffer);
   return JSON.parse(jsonStr) as DecryptedSyncPayload;
 }
+
+/**
+ * Derive a dedicated per-vault bearer authentication token from secretKey via HKDF.
+ * The server only ever receives this derived token (and stores its SHA-256 hash),
+ * never the raw AES-GCM encryption key.
+ */
+export async function deriveVaultAuthToken(secretKeyBase64Url: string): Promise<string> {
+  const c = typeof crypto !== 'undefined' ? crypto : (globalThis as any).crypto;
+  const rawBytes = base64UrlToBytes(secretKeyBase64Url);
+  if (rawBytes.byteLength === 0) {
+    throw new Error('Secret key must not be empty');
+  }
+  const enc = new TextEncoder();
+
+  const hkdfKey = await c.subtle.importKey(
+    'raw',
+    rawBytes as unknown as BufferSource,
+    { name: 'HKDF' },
+    false,
+    ['deriveBits']
+  );
+
+  const bits = await c.subtle.deriveBits(
+    {
+      name: 'HKDF',
+      hash: 'SHA-256',
+      salt: enc.encode('app-directory-sync-auth-salt-v1') as unknown as BufferSource,
+      info: enc.encode('app-directory-sync-auth-v1') as unknown as BufferSource
+    },
+    hkdfKey,
+    256
+  );
+
+  return bytesToBase64Url(new Uint8Array(bits));
+}

@@ -383,4 +383,350 @@ describe('Tier 1: End-to-End Encrypted (E2EE) Cloud Sync & QR Pairing (Issue #19
       /Cloud sync endpoint is not configured/
     );
   });
+
+  it('should derive per-vault HKDF SHA-256 Bearer auth tokens matching the shared contract', async () => {
+    const {
+      generateSecretKey,
+      deriveVaultAuthToken,
+      base64UrlToBytes,
+      bytesToBase64Url
+    } = await getSyncModules();
+
+    const secretKey1 = await generateSecretKey();
+    const secretKey2 = await generateSecretKey();
+
+    const token1a = await deriveVaultAuthToken(secretKey1);
+    const token1b = await deriveVaultAuthToken(secretKey1);
+    const token2 = await deriveVaultAuthToken(secretKey2);
+
+    assert.equal(token1a, token1b, 'Derivation must be deterministic');
+    assert.notEqual(token1a, secretKey1, 'Derived auth token must differ from raw AES key');
+    assert.notEqual(token1a, token2, 'Distinct secret keys must produce distinct auth tokens');
+    assert.equal(base64UrlToBytes(token1a).byteLength, 32, 'Derived token must be 256 bits (32 bytes)');
+
+    // Verify byte-for-byte parity with raw Web Crypto HKDF spec
+    const enc = new TextEncoder();
+    const hkdfKey = await crypto.subtle.importKey(
+      'raw',
+      base64UrlToBytes(secretKey1),
+      { name: 'HKDF' },
+      false,
+      ['deriveBits']
+    );
+    const bits = await crypto.subtle.deriveBits(
+      {
+        name: 'HKDF',
+        hash: 'SHA-256',
+        salt: enc.encode('app-directory-sync-auth-salt-v1'),
+        info: enc.encode('app-directory-sync-auth-v1')
+      },
+      hkdfKey,
+      256
+    );
+    assert.equal(token1a, bytesToBase64Url(new Uint8Array(bits)), 'Must match shared HKDF parameters');
+  });
+
+  it('should attach derived HKDF Bearer token on CustomWorkerLocker GET/PUT and prefer customAuthHeader', async () => {
+    const { generateSecretKey, deriveVaultAuthToken, createLockerAdapter } = await getSyncModules();
+    const secretKey = await generateSecretKey();
+    const expectedToken = await deriveVaultAuthToken(secretKey);
+
+    const captured = [];
+    mockFetch(async (url, init) => {
+      captured.push({ url, method: init?.method, headers: init?.headers || {} });
+      if (init?.method === 'GET') {
+        return {
+          ok: true,
+          status: 200,
+          statusText: 'OK',
+          headers: new Headers({ 'Content-Type': 'application/json', 'X-Vault-Version': '7' }),
+          json: async () => ({ v: 1, iv: 'iv', ciphertext: 'ct', updatedAt: new Date().toISOString(), deviceId: 'dev1' })
+        };
+      }
+      return {
+        ok: true,
+        status: 200,
+        statusText: 'OK',
+        headers: new Headers({ 'Content-Type': 'application/json' }),
+        json: async () => ({ success: true })
+      };
+    });
+
+    try {
+      const derivedAdapter = createLockerAdapter({
+        enabled: true,
+        vaultId: 'vault_auth_1',
+        secretKey,
+        provider: 'custom',
+        customEndpoint: 'https://worker.example.com',
+        autoSync: true,
+        deviceId: 'dev1'
+      });
+
+      const env = await derivedAdapter.get('vault_auth_1');
+      assert.equal(env?.revision, 7, 'Must fall back to X-Vault-Version header when envelope omits revision');
+      await derivedAdapter.put('vault_auth_1', {
+        v: 1,
+        iv: 'iv',
+        ciphertext: 'ct',
+        updatedAt: new Date().toISOString(),
+        deviceId: 'dev1',
+        expectedRevision: env?.revision
+      });
+
+      assert.equal(captured.length, 2);
+      assert.equal(captured[0].method, 'GET');
+      assert.equal(captured[0].headers.Authorization, `Bearer ${expectedToken}`);
+      assert.equal(captured[1].method, 'PUT');
+      assert.equal(captured[1].headers.Authorization, `Bearer ${expectedToken}`);
+
+      captured.length = 0;
+      const customAdapter = createLockerAdapter({
+        enabled: true,
+        vaultId: 'vault_auth_1',
+        secretKey,
+        provider: 'custom',
+        customEndpoint: 'https://worker.example.com',
+        customAuthHeader: 'custom-static-token',
+        autoSync: true,
+        deviceId: 'dev1'
+      });
+
+      await customAdapter.get('vault_auth_1');
+      await customAdapter.put('vault_auth_1', {
+        v: 1,
+        iv: 'iv',
+        ciphertext: 'ct',
+        updatedAt: new Date().toISOString(),
+        deviceId: 'dev1'
+      });
+
+      assert.equal(captured[0].headers.Authorization, 'Bearer custom-static-token');
+      assert.equal(captured[1].headers.Authorization, 'Bearer custom-static-token');
+    } finally {
+      restoreFetch();
+    }
+  });
+
+  it('should send expectedRevision on PUT when GET returns revision and omit it on 404', async () => {
+    const {
+      SyncManager,
+      generateSecretKey,
+      deriveVaultAuthToken,
+      encryptPayload
+    } = await getSyncModules();
+    const manager = new SyncManager();
+    const secretKey = await generateSecretKey();
+    const expectedToken = await deriveVaultAuthToken(secretKey);
+
+    const samplePayload = {
+      version: 1,
+      updatedAt: new Date().toISOString(),
+      deviceId: 'remote-dev',
+      transactions: [],
+      paymentModes: [],
+      categories: [],
+      banners: [],
+      tombstones: []
+    };
+    const remoteEnvelope = await encryptPayload(samplePayload, secretKey, 'remote-dev');
+    remoteEnvelope.revision = 4;
+
+    const requests = [];
+    mockFetch(async (url, init) => {
+      requests.push({
+        method: init?.method,
+        headers: init?.headers || {},
+        body: init?.body ? JSON.parse(init.body) : null
+      });
+      if (init?.method === 'GET') {
+        return {
+          ok: true,
+          status: 200,
+          statusText: 'OK',
+          headers: new Headers({ 'Content-Type': 'application/json' }),
+          json: async () => remoteEnvelope
+        };
+      }
+      return {
+        ok: true,
+        status: 200,
+        statusText: 'OK',
+        headers: new Headers({ 'Content-Type': 'application/json' }),
+        json: async () => ({ success: true })
+      };
+    });
+
+    try {
+      manager.joinVault('vault_rev_1', secretKey, 'custom', 'https://worker.example.com');
+      await manager.syncNow();
+
+      assert.equal(requests.length, 2);
+      assert.equal(requests[0].method, 'GET');
+      assert.equal(requests[0].headers.Authorization, `Bearer ${expectedToken}`);
+      assert.equal(requests[1].method, 'PUT');
+      assert.equal(requests[1].headers.Authorization, `Bearer ${expectedToken}`);
+      assert.equal(requests[1].body.expectedRevision, 4, 'Outgoing PUT must include expectedRevision from GET');
+
+      // New vault (GET 404) should omit expectedRevision
+      requests.length = 0;
+      mockFetch(async (url, init) => {
+        requests.push({
+          method: init?.method,
+          headers: init?.headers || {},
+          body: init?.body ? JSON.parse(init.body) : null
+        });
+        if (init?.method === 'GET') {
+          return {
+            ok: false,
+            status: 404,
+            statusText: 'Not Found',
+            headers: new Headers({ 'Content-Type': 'application/json' }),
+            json: async () => ({ error: 'Not found' })
+          };
+        }
+        return {
+          ok: true,
+          status: 200,
+          statusText: 'OK',
+          headers: new Headers({ 'Content-Type': 'application/json' }),
+          json: async () => ({ success: true })
+        };
+      });
+
+      await manager.syncNow();
+      assert.equal(requests[1].method, 'PUT');
+      assert.equal(requests[1].body.expectedRevision, undefined, 'New vault PUT must omit expectedRevision');
+      assert.equal('expectedRevision' in requests[1].body, false);
+    } finally {
+      manager.disconnectVault();
+      restoreFetch();
+    }
+  });
+
+  it('should require explicit confirmation and validate endpoint before joining #sync=v1: URL hash links', async () => {
+    const { SyncManager, generateSecretKey } = await getSyncModules();
+    const manager = new SyncManager();
+    const secretKey = await generateSecretKey();
+
+    const hadLocation = Object.prototype.hasOwnProperty.call(globalThis.window, 'location');
+    const prevLocation = globalThis.window.location;
+    const hadHistory = Object.prototype.hasOwnProperty.call(globalThis.window, 'history');
+    const prevHistory = globalThis.window.history;
+    const hadConfirm = Object.prototype.hasOwnProperty.call(globalThis.window, 'confirm');
+    const prevConfirm = globalThis.window.confirm;
+
+    let replacedUrls = [];
+    const setMockHash = (hash) => {
+      replacedUrls = [];
+      globalThis.window.location = {
+        hash,
+        pathname: '/',
+        search: ''
+      };
+      globalThis.window.history = {
+        replaceState: (_state, _title, url) => {
+          replacedUrls.push(url);
+          globalThis.window.location.hash = '';
+        }
+      };
+    };
+
+    const waitForSettledSync = async () => {
+      for (let i = 0; i < 20 && manager.isSyncing; i++) {
+        await new Promise((r) => setTimeout(r, 10));
+      }
+      await new Promise((r) => setTimeout(r, 10));
+    };
+
+    mockFetch(async (_url, init) => {
+      if (init?.method === 'GET') {
+        return {
+          ok: false,
+          status: 404,
+          statusText: 'Not Found',
+          headers: new Headers({ 'Content-Type': 'application/json' }),
+          json: async () => ({ error: 'Not found' })
+        };
+      }
+      return {
+        ok: true,
+        status: 200,
+        statusText: 'OK',
+        headers: new Headers({ 'Content-Type': 'application/json' }),
+        json: async () => ({ success: true })
+      };
+    });
+
+    try {
+      // 1. Without confirm callback or window.confirm, fail closed and scrub hash
+      delete globalThis.window.confirm;
+      setMockHash(`#sync=v1:vault_pair_1:${encodeURIComponent(secretKey)}:custom:${encodeURIComponent('https://worker.example.com')}`);
+      assert.equal(manager.checkUrlHashForPairing(), false);
+      assert.equal(manager.isConfigured(), false);
+      assert.equal(globalThis.window.location.hash, '');
+      assert.deepEqual(replacedUrls, ['/']);
+
+      // 2. User declines via confirmPairing
+      setMockHash(`#sync=v1:vault_pair_1:${encodeURIComponent(secretKey)}:custom:${encodeURIComponent('https://worker.example.com')}`);
+      const declined = manager.checkUrlHashForPairing({ confirmPairing: () => false });
+      assert.equal(declined, false);
+      assert.equal(manager.isConfigured(), false);
+      assert.equal(globalThis.window.location.hash, '');
+
+      // 3. Reject unsafe endpoint scheme and still scrub hash
+      setMockHash(`#sync=v1:vault_pair_1:${encodeURIComponent(secretKey)}:custom:${encodeURIComponent('javascript:alert(1)')}`);
+      const rejectedScheme = manager.checkUrlHashForPairing({ confirmed: true });
+      assert.equal(rejectedScheme, false);
+      assert.equal(manager.isConfigured(), false);
+      assert.equal(globalThis.window.location.hash, '');
+
+      // 4. Confirm via confirmPairing callback joins vault
+      let receivedDetails = null;
+      setMockHash(`#sync=v1:vault_pair_1:${encodeURIComponent(secretKey)}:custom:${encodeURIComponent('https://worker.example.com')}`);
+      const accepted = manager.checkUrlHashForPairing({
+        confirmPairing: (details) => {
+          receivedDetails = details;
+          return true;
+        }
+      });
+      assert.equal(accepted, true);
+      assert.equal(manager.isConfigured(), true);
+      assert.equal(manager.getConfig()?.vaultId, 'vault_pair_1');
+      assert.equal(receivedDetails?.customEndpoint, 'https://worker.example.com');
+      await waitForSettledSync();
+      manager.disconnectVault();
+
+      // 5. Confirm via window.confirm joins vault
+      let confirmPrompt = '';
+      globalThis.window.confirm = (msg) => {
+        confirmPrompt = msg;
+        return true;
+      };
+      setMockHash(`#sync=v1:vault_pair_2:${encodeURIComponent(secretKey)}:custom:${encodeURIComponent('https://worker.example.com')}`);
+      const acceptedViaConfirm = manager.checkUrlHashForPairing();
+      assert.equal(acceptedViaConfirm, true);
+      assert.ok(confirmPrompt.includes('vault_pair_2'));
+      assert.ok(confirmPrompt.includes('https://worker.example.com'));
+      assert.equal(manager.getConfig()?.vaultId, 'vault_pair_2');
+      await waitForSettledSync();
+      manager.disconnectVault();
+
+      // 6. Confirm via { confirmed: true } joins vault
+      setMockHash(`#sync=v1:vault_pair_3:${encodeURIComponent(secretKey)}:custom:${encodeURIComponent('https://worker.example.com')}`);
+      assert.equal(manager.checkUrlHashForPairing({ confirmed: true }), true);
+      assert.equal(manager.getConfig()?.vaultId, 'vault_pair_3');
+      await waitForSettledSync();
+    } finally {
+      await waitForSettledSync();
+      manager.disconnectVault();
+      restoreFetch();
+      if (hadLocation) globalThis.window.location = prevLocation;
+      else delete globalThis.window.location;
+      if (hadHistory) globalThis.window.history = prevHistory;
+      else delete globalThis.window.history;
+      if (hadConfirm) globalThis.window.confirm = prevConfirm;
+      else delete globalThis.window.confirm;
+    }
+  });
 });
